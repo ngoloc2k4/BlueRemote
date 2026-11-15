@@ -7,7 +7,7 @@ permissions:
   contents: write
 concurrency:
   group: android-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   apk:
     runs-on: ubuntu-24.04
@@ -37,7 +37,7 @@ jobs:
           name: BlueRemote-dev-${{ github.run_number }}
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
-      - name: Publish latest APK and remove older releases
+      - name: Publish verified release and remove older releases
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -45,20 +45,24 @@ jobs:
           set -euo pipefail
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/BlueRemote.apk"
           printf 'Build #%s · commit `%s`\n\nAPK ký dev cố định. Test và lint đã qua trên GitHub Actions.\n\nLần đầu nâng từ 0.1: quên ghép đôi Bluetooth trên cả hai máy rồi ghép lại.\n' "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" > "$RUNNER_TEMP/release.md"
-          if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest "$RUNNER_TEMP/BlueRemote.apk" --clobber
-            gh api --method PATCH "repos/$GH_REPO/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true
-            gh release edit latest --title "BlueRemote · build $GITHUB_RUN_NUMBER" --notes-file "$RUNNER_TEMP/release.md" --latest
-            gh api "repos/$GH_REPO/releases/tags/latest" --jq '.assets[] | select(.name != "BlueRemote.apk") | .id' |
-              while read -r asset_id; do
-                gh api --method DELETE "repos/$GH_REPO/releases/assets/$asset_id"
-              done
-          else
-            gh release create latest "$RUNNER_TEMP/BlueRemote.apk" --target "$GITHUB_SHA" --title "BlueRemote · build $GITHUB_RUN_NUMBER" --notes-file "$RUNNER_TEMP/release.md" --latest
+          release_tag="build-$GITHUB_RUN_NUMBER"
+          if ! gh release view "$release_tag" >/dev/null 2>&1; then
+            gh release create "$release_tag" --draft --target "$GITHUB_SHA" --title "BlueRemote · build $GITHUB_RUN_NUMBER" --notes-file "$RUNNER_TEMP/release.md"
           fi
-          gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.tag_name != "latest") | .id' |
-            while read -r release_id; do
-              gh api --method DELETE "repos/$GH_REPO/releases/$release_id"
+          if [ "$(gh release view "$release_tag" --json isDraft --jq .isDraft)" = true ]; then
+            gh release upload "$release_tag" "$RUNNER_TEMP/BlueRemote.apk" --clobber
+          fi
+          asset_id=$(gh api "repos/$GH_REPO/releases/tags/$release_tag" --jq '.assets[] | select(.name == "BlueRemote.apk") | .id')
+          test -n "$asset_id"
+          gh api -H 'Accept: application/octet-stream' "repos/$GH_REPO/releases/assets/$asset_id" > "$RUNNER_TEMP/verified.apk"
+          cmp "$RUNNER_TEMP/BlueRemote.apk" "$RUNNER_TEMP/verified.apk"
+          gh release edit "$release_tag" --draft=false --latest
+          # Delete previous releases only after the verified new release is public to repo readers.
+          gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.draft == false) | [.id, .tag_name] | @tsv' |
+            while IFS=$'\t' read -r release_id old_tag; do
+              if [ "$old_tag" != "$release_tag" ]; then
+                gh api --method DELETE "repos/$GH_REPO/releases/$release_id"
+              fi
             done
       - uses: actions/upload-artifact@v4
         if: always()

@@ -4,6 +4,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HidDescriptorTest {
+    @Test fun bluetoothBootReportsUseMandatoryIdsAndPayloadSizes() {
+        assertEquals(2, HidReports.wireId(HidReports.Profile.MOUSE, 1, true))
+        assertEquals(1, HidReports.wireId(HidReports.Profile.KEYBOARD, 2, true))
+        assertNull(HidReports.wireId(HidReports.Profile.COMBINED, 1, true))
+        assertNull(HidReports.wireId(HidReports.Profile.MOUSE, 2, true))
+        assertEquals(3, HidReports.payload(1, HidReports.mouse(0), true).size)
+        assertEquals(8, HidReports.payload(2, HidReports.keyboard(), true).size)
+    }
+    @Test fun getReportHonorsBufferIncludingReportId() {
+        val data = HidReports.keyboard()
+        assertEquals(8, HidReports.reply(data, 1, 0).size)
+        assertEquals(3, HidReports.reply(data, 1, 4).size)
+        assertEquals(4, HidReports.reply(data, 0, 4).size)
+        assertEquals(0, HidReports.reply(data, 2, 1).size)
+        assertEquals(8, HidReports.reply(data, 0, 100).size)
+    }
     // Decode HID short items independently of the encoder to verify report wire lengths.
     private fun inputBits(bytes: ByteArray): Map<Int, Int> {
         val totals = mutableMapOf<Int, Int>()

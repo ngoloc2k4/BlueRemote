@@ -29,14 +29,25 @@ object TextEncoder {
     fun toTelex(text: String): String = Regex("[\\p{L}\\p{M}]+").replace(Normalizer.normalize(text, Normalizer.Form.NFC)) { word ->
         var tone = ""
         val letters = StringBuilder()
+        var base = ' '
         for (char in Normalizer.normalize(word.value, Normalizer.Form.NFD)) {
+            if (Character.getType(char) == Character.NON_SPACING_MARK.toInt()) {
+                val valid = when (char) {
+                    '\u0302' -> base.lowercaseChar() in "aeo"
+                    '\u0306' -> base.lowercaseChar() == 'a'
+                    '\u031b' -> base.lowercaseChar() in "ou"
+                    '\u0301', '\u0300', '\u0309', '\u0303', '\u0323' -> base.lowercaseChar() in "aeiouy"
+                    else -> false
+                }
+                require(valid) { "Dấu kết hợp không hợp lệ hoặc không được hỗ trợ" }
+            } else base = char
             when (char) {
                 '\u0301' -> tone = "s"
                 '\u0300' -> tone = "f"
                 '\u0309' -> tone = "r"
                 '\u0303' -> tone = "x"
                 '\u0323' -> tone = "j"
-                '\u0302' -> letters.append(letters.last().lowercaseChar())
+                '\u0302' -> letters.append(base.lowercaseChar())
                 '\u0306', '\u031b' -> letters.append('w')
                 'đ' -> letters.append("dd")
                 'Đ' -> letters.append("Dd")

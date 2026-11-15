@@ -69,6 +69,13 @@ class MainActivity : Activity() {
         row("Cài đặt / Debug" to { settings() })
         debug.write("activity created Android=${Build.VERSION.SDK_INT} model=${Build.MANUFACTURER}/${Build.MODEL}")
     }
+    override fun onStart() {
+        super.onStart()
+        if (Build.VERSION.SDK_INT >= 28 && hasPermissions() && !bound && RemoteService.running) {
+            // Attach only; flags=0 must never create a new session.
+            bound = bindService(Intent(this, RemoteService::class.java), connection, 0)
+        }
+    }
     private fun row(vararg actions: Pair<String, () -> Unit>) {
         val line = LinearLayout(this)
         actions.forEach { (label, action) -> line.addView(Button(this).apply { text = label; setOnClickListener { action() } }, LinearLayout.LayoutParams(0, -2, 1f)) }

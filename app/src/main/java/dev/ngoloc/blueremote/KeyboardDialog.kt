@@ -36,7 +36,7 @@ class KeyboardDialog(private val context: Context, private val remote: () -> Rem
             })
         }
         panel.addView(toggles)
-        val input = EditText(context).apply {
+        val input = ComposingEditText(context).apply {
             hint = "Nhập/dán đoạn văn bằng bàn phím điện thoại rồi Gửi"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             minLines = 3; maxLines = 6
@@ -48,16 +48,21 @@ class KeyboardDialog(private val context: Context, private val remote: () -> Rem
         val result = TextView(context)
         val automatic = CheckBox(context).apply { text = "Tự gửi từng từ khi nhập dấu cách / xuống dòng" }
         panel.addView(automatic)
+        var clearing = false
+        fun sendCompletedWord() {
+            val text = input.text
+            if (clearing || !automatic.isChecked || text.isEmpty() || !text.last().isWhitespace()) return
+            if (android.view.inputmethod.BaseInputConnection.getComposingSpanStart(text) >= 0) return
+            val message = remote()?.text(text.toString(), telex.isChecked) ?: "Chưa bật phiên"
+            result.text = message
+            if (message.startsWith("Đã xếp")) { clearing = true; text.clear(); clearing = false }
+        }
+        input.onImeSettled = { sendCompletedWord() }
         input.addTextChangedListener(object : TextWatcher {
-            private var clearing = false
             override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(text: Editable) {
-                if (clearing || !automatic.isChecked || text.isEmpty() || !text.last().isWhitespace()) return
-                if (android.view.inputmethod.BaseInputConnection.getComposingSpanStart(text) >= 0) return
-                val message = remote()?.text(text.toString(), telex.isChecked) ?: "Chưa bật phiên"
-                result.text = message
-                if (message.startsWith("Đã xếp")) { clearing = true; text.clear(); clearing = false }
+                sendCompletedWord()
             }
         })
         val slow = CheckBox(context).apply {
@@ -67,7 +72,10 @@ class KeyboardDialog(private val context: Context, private val remote: () -> Rem
         panel.addView(slow)
         panel.addView(Button(context).apply {
             text = "Xem chuỗi phím"
-            setOnClickListener { result.text = if (telex.isChecked) TextEncoder.toTelex(input.text.toString()) else input.text.toString() }
+            setOnClickListener {
+                result.text = try { if (telex.isChecked) TextEncoder.toTelex(input.text.toString()) else input.text.toString() }
+                catch (error: IllegalArgumentException) { error.message }
+            }
         })
         panel.addView(Button(context).apply {
             text = "Gửi cả đoạn"

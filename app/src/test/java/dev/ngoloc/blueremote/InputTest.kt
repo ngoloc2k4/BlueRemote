@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class InputTest {
+    @Test fun malformedCombiningMarksFailWithControlledError() {
+        for (text in listOf("\u0302", "\u0301a", "b\u0302", "a\u0308")) {
+            assertThrows(IllegalArgumentException::class.java) { TextEncoder.toTelex(text) }
+        }
+        assertEquals("aas", TextEncoder.toTelex("a\u0302\u0301"))
+        assertEquals("aaj", TextEncoder.toTelex("ậ"))
+    }
     @Test fun repeatedKeysHaveSeparateReleaseTicks() {
         val queue = KeyQueue()
         queue.add(TextEncoder.encode("aa", false))

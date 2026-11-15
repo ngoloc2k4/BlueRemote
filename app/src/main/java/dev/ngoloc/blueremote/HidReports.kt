@@ -17,11 +17,21 @@ object HidReports {
             Profile.KEYBOARD -> descriptor.copyOfRange(keyboardStart, endKeyboard).filterIndexed { index, _ -> index !in 6..7 }.toByteArray()
         }
     }
-    fun wireId(profile: Profile, id: Int): Int? = when (profile) {
+    fun wireId(profile: Profile, id: Int, boot: Boolean = false): Int? {
+        if (boot) return when {
+            profile == Profile.MOUSE && id == 1 -> 2
+            profile == Profile.KEYBOARD && id == 2 -> 1
+            else -> null
+        }
+        return when (profile) {
         Profile.COMBINED -> if (id in 1..2) id else null
         Profile.MOUSE -> if (id == 1) 0 else null
         Profile.KEYBOARD -> if (id == 2) 0 else null
+        }
     }
+    fun payload(id: Int, data: ByteArray, boot: Boolean) = if (boot && id == 1) data.copyOf(3) else data
+    fun reply(data: ByteArray, wireId: Int, bufferSize: Int): ByteArray =
+        if (bufferSize <= 0) data else data.copyOf(minOf(data.size, (bufferSize - if (wireId == 0) 0 else 1).coerceAtLeast(0)))
     val descriptor = ("05 01 09 02 A1 01 85 01 09 01 A1 00 05 09 19 01 29 03 " +
         "15 00 25 01 95 03 75 01 81 02 95 01 75 05 81 03 05 01 09 30 09 31 09 38 " +
         "15 81 25 7F 75 08 95 03 81 06 C0 C0 " +
