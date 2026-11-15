@@ -46,7 +46,10 @@ class KeyboardDialog(private val context: Context, private val remote: () -> Rem
         panel.addView(telex)
         panel.addView(TextView(context).apply { text = "Layout máy đích: US; tắt Caps Lock khi gửi đoạn. Telex là thử nghiệm, bộ gõ có thể đổi chữ Anh hoặc đặt dấu khác. Emoji/chữ ngoài US và tiếng Việt chưa hỗ trợ." })
         val result = TextView(context)
-        val automatic = CheckBox(context).apply { text = "Tự gửi từng từ khi nhập dấu cách / xuống dòng" }
+        val automatic = CheckBox(context).apply {
+            text = "Tự gửi từng từ khi nhập dấu cách / xuống dòng"
+            isChecked = true
+        }
         panel.addView(automatic)
         var clearing = false
         fun sendCompletedWord() {

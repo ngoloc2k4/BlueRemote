@@ -43,7 +43,7 @@ class RemoteService : Service(), RemoteInput {
                 if (SystemClock.uptimeMillis() >= nextKeyAt) {
                     keys.next()?.let {
                         lastKeyboard = it
-                        send(2, it)
+                        send(HidReports.ID_KEYBOARD, it)
                         nextKeyAt = SystemClock.uptimeMillis() + keyInterval
                     }
                 }
@@ -77,8 +77,8 @@ class RemoteService : Service(), RemoteInput {
             val logicalId = (1..2).firstOrNull { HidReports.wireId(profile, it, bootProtocol) == id.toInt() }
             if (type == BluetoothHidDevice.REPORT_TYPE_INPUT && logicalId != null) {
                 val report = when (logicalId) {
-                    1 -> HidReports.mouse(buttons)
-                    else -> lastKeyboard
+                    HidReports.ID_KEYBOARD -> lastKeyboard
+                    else -> HidReports.mouse(buttons)
                 }
                 val payload = HidReports.payload(logicalId, report, bootProtocol)
                 hid?.replyReport(device, type, id, HidReports.reply(payload, id.toInt(), size))
@@ -89,7 +89,6 @@ class RemoteService : Service(), RemoteInput {
             release()
             bootProtocol = protocol.toInt() == 0
             release()
-            if (bootProtocol && profile == HidReports.Profile.COMBINED) update("Boot protocol không hỗ trợ profile kết hợp. Chọn Chỉ chuột hoặc Chỉ bàn phím rồi ghép lại.")
         }
         override fun onSetReport(device: BluetoothDevice, type: Byte, id: Byte, data: ByteArray) {
             debug.write("SET_REPORT type=$type id=$id length=${data.size}")
@@ -137,7 +136,7 @@ class RemoteService : Service(), RemoteInput {
         val wireId = HidReports.wireId(profile, id, bootProtocol) ?: return false
         val payload = HidReports.payload(id, data, bootProtocol)
         val sent = hid?.sendReport(device, wireId, payload) == true
-        if (debug.enabled) debug.write("SEND logicalId=$id wireId=$wireId length=${payload.size} localAccepted=$sent receiverConfirmed=unknown payload=${if (id == 2) "keyboard-redacted" else payload.joinToString("") { "%02x".format(it) }}")
+        if (debug.enabled) debug.write("SEND logicalId=$id wireId=$wireId length=${payload.size} localAccepted=$sent receiverConfirmed=unknown payload=${if (id == HidReports.ID_KEYBOARD) "keyboard-redacted" else payload.joinToString("") { "%02x".format(it) }}")
         if (!sent) {
             // A failed release must not let later input continue against unknown host state.
             host = null
@@ -156,13 +155,13 @@ class RemoteService : Service(), RemoteInput {
         if (pendingX != 0 || pendingY != 0 || pendingWheel != 0) {
             val dx = pendingX.coerceIn(-127, 127); val dy = pendingY.coerceIn(-127, 127)
             val wheel = pendingWheel.coerceIn(-127, 127)
-            if (send(1, HidReports.mouse(buttons, dx, dy, wheel))) {
+            if (send(HidReports.ID_MOUSE, HidReports.mouse(buttons, dx, dy, wheel))) {
                 pendingX -= dx; pendingY -= dy; pendingWheel -= wheel
             }
         }
     }
     private fun sendPointer(mask: Int) {
-        send(1, HidReports.mouse(mask))
+        send(HidReports.ID_MOUSE, HidReports.mouse(mask))
     }
     override fun scroll(amount: Int) { if (host != null && profile != HidReports.Profile.KEYBOARD) pendingWheel = (pendingWheel + amount).coerceIn(-127, 127) }
     fun hold(down: Boolean) {
@@ -191,7 +190,7 @@ class RemoteService : Service(), RemoteInput {
     override fun release() {
         keys.clear(); lastKeyboard = HidReports.keyboard()
         pendingX = 0; pendingY = 0; pendingWheel = 0; clickRelease = false
-        buttons = 0; sendPointer(0); send(2, lastKeyboard); onRelease?.invoke()
+        buttons = 0; sendPointer(0); send(HidReports.ID_KEYBOARD, lastKeyboard); onRelease?.invoke()
     }
     override fun onDestroy() {
         destroyed = true

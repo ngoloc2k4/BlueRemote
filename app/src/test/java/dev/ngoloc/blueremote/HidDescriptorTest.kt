@@ -5,12 +5,14 @@ import org.junit.Test
 
 class HidDescriptorTest {
     @Test fun bluetoothBootReportsUseMandatoryIdsAndPayloadSizes() {
-        assertEquals(2, HidReports.wireId(HidReports.Profile.MOUSE, 1, true))
-        assertEquals(1, HidReports.wireId(HidReports.Profile.KEYBOARD, 2, true))
-        assertNull(HidReports.wireId(HidReports.Profile.COMBINED, 1, true))
-        assertNull(HidReports.wireId(HidReports.Profile.MOUSE, 2, true))
-        assertEquals(3, HidReports.payload(1, HidReports.mouse(0), true).size)
-        assertEquals(8, HidReports.payload(2, HidReports.keyboard(), true).size)
+        assertEquals(1, HidReports.wireId(HidReports.Profile.KEYBOARD, HidReports.ID_KEYBOARD, true))
+        assertEquals(2, HidReports.wireId(HidReports.Profile.MOUSE, HidReports.ID_MOUSE, true))
+        assertEquals(1, HidReports.wireId(HidReports.Profile.COMBINED, HidReports.ID_KEYBOARD, true))
+        assertEquals(2, HidReports.wireId(HidReports.Profile.COMBINED, HidReports.ID_MOUSE, true))
+        assertNull(HidReports.wireId(HidReports.Profile.MOUSE, HidReports.ID_KEYBOARD, true))
+        assertNull(HidReports.wireId(HidReports.Profile.KEYBOARD, HidReports.ID_MOUSE, true))
+        assertEquals(3, HidReports.payload(HidReports.ID_MOUSE, HidReports.mouse(0), true).size)
+        assertEquals(8, HidReports.payload(HidReports.ID_KEYBOARD, HidReports.keyboard(), true).size)
     }
     @Test fun getReportHonorsBufferIncludingReportId() {
         val data = HidReports.keyboard()
@@ -44,16 +46,16 @@ class HidDescriptorTest {
         return totals
     }
     @Test fun combinedHasOnlyMouseAndKeyboardReports() {
-        assertEquals(mapOf(1 to 32, 2 to 64), inputBits(HidReports.descriptor(HidReports.Profile.COMBINED)))
-        assertEquals(0, HidReports.Profile.COMBINED.subclass.toInt())
+        assertEquals(mapOf(1 to 64, 2 to 32), inputBits(HidReports.descriptor(HidReports.Profile.COMBINED)))
+        assertEquals(0xC0.toByte(), HidReports.Profile.COMBINED.subclass)
         assertNull(HidReports.wireId(HidReports.Profile.COMBINED, 3))
     }
     @Test fun standaloneProfilesUseUnnumberedReports() {
-        assertEquals(mapOf(0 to 32), inputBits(HidReports.descriptor(HidReports.Profile.MOUSE)))
         assertEquals(mapOf(0 to 64), inputBits(HidReports.descriptor(HidReports.Profile.KEYBOARD)))
-        assertEquals(0, HidReports.wireId(HidReports.Profile.MOUSE, 1))
-        assertNull(HidReports.wireId(HidReports.Profile.MOUSE, 2))
-        assertEquals(0, HidReports.wireId(HidReports.Profile.KEYBOARD, 2))
-        assertNull(HidReports.wireId(HidReports.Profile.KEYBOARD, 1))
+        assertEquals(mapOf(0 to 32), inputBits(HidReports.descriptor(HidReports.Profile.MOUSE)))
+        assertEquals(0, HidReports.wireId(HidReports.Profile.KEYBOARD, HidReports.ID_KEYBOARD))
+        assertNull(HidReports.wireId(HidReports.Profile.KEYBOARD, HidReports.ID_MOUSE))
+        assertEquals(0, HidReports.wireId(HidReports.Profile.MOUSE, HidReports.ID_MOUSE))
+        assertNull(HidReports.wireId(HidReports.Profile.MOUSE, HidReports.ID_KEYBOARD))
     }
 }

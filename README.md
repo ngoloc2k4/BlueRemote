@@ -1,5 +1,14 @@
 # BlueRemote
 
+## Bản 0.6
+
+Sửa triệt để lỗi đảo ngược Report ID và SDP subclass:
+- Hoán đổi vị trí và Report ID chuẩn trong HID Descriptor: Bàn phím là Report ID 1 (8 byte), Chuột là Report ID 2 (4 byte). Khắc phục hoàn toàn lỗi di chuyển chuột bị máy đích hiểu nhầm thành phím tắt (Alt+Tab chuyển app, Win+L khóa màn hình, 0x66 double-tap nút nguồn) và khôi phục hiển thị con trỏ chuột trên máy đích.
+- Sửa subclass SDP của profile kết hợp (COMBINED) thành `0xC0` (`SUBCLASS1_COMBO`) thay vì `0` để thiết bị đích nhận diện chính xác là thiết bị kết hợp bàn phím + chuột.
+- Đồng bộ ID Boot protocol (Bàn phím 1, Chuột 2) cho cả profile COMBINED và các profile đơn lẻ.
+- Bật mặc định tự gửi từng từ khi nhấn dấu cách/xuống dòng trong dialog bàn phím.
+- **Lưu ý quan trọng:** Cần quên ghép đôi (Unpair) ở cả hai thiết bị trước khi ghép đôi lại sau khi cài đặt bản này để máy đích cập nhật lại cấu hình SDP mới.
+
 ## Bản 0.5
 
 Sửa ID report Bluetooth boot (chuột 2, bàn phím 1), giới hạn GET_REPORT, dừng đầu vào/ngắt kết nối khi gửi lỗi, gắn lại UI vào phiên service có sẵn, hoàn tất IME composing và xử lý dấu Telex không hợp lệ. CI kiểm tra protocol và parser; thao tác trên Xiaomi Pad vẫn cần thử máy thật.
