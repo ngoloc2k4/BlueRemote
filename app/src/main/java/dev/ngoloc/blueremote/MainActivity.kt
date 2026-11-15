@@ -17,6 +17,7 @@ class MainActivity : Activity() {
     private lateinit var layout: LinearLayout
     private lateinit var drag: Switch
     private lateinit var touchpad: Touchpad
+    private val debug by lazy { DebugLog(this) }
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             remote = (binder as RemoteService.LocalBinder).service
@@ -70,7 +71,8 @@ class MainActivity : Activity() {
         row("↑" to { key(82) }, "↓" to { key(81) }, "←" to { key(80) }, "→" to { key(79) })
         row("Enter" to { key(40) }, "⌫" to { key(42) }, "Tab" to { key(43) }, "Esc" to { key(41) })
         row("Bàn phím" to { KeyboardDialog(this) { remote }.show() }, "Dừng" to { stopSession() })
-        if (state?.getBoolean("session") == true) startSession()
+        row("Cài đặt / Debug" to { settings() })
+        debug.write("activity created Android=${Build.VERSION.SDK_INT} model=${Build.MANUFACTURER}/${Build.MODEL}")
     }
     private fun row(vararg actions: Pair<String, () -> Unit>) {
         val line = LinearLayout(this)
@@ -104,13 +106,40 @@ class MainActivity : Activity() {
             .setItems(devices.map { it.name ?: it.address }.toTypedArray()) { _, index -> remote?.connect(devices[index]) }.show()
     }
     private fun key(code: Int) { remote?.key(code) }
+    private fun settings() {
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 16, 24, 16) }
+        panel.addView(Switch(this).apply {
+            text = "Bật ghi log debug"; isChecked = debug.enabled
+            setOnCheckedChangeListener { _, enabled -> debug.enabled = enabled }
+        })
+        panel.addView(TextView(this).apply {
+            text = "Bật debug, thử kết nối/vuốt/gõ, sau đó Xuất log. Chọn hoặc tạo thư mục BlueRemote trong Bộ nhớ trong để lưu tại /storage/emulated/0/BlueRemote/. Log không chứa nội dung văn bản/phím gõ."
+        })
+        panel.addView(Button(this).apply {
+            text = "Chọn thư mục BlueRemote"
+            setOnClickListener {
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), 40)
+            }
+        })
+        panel.addView(Button(this).apply { text = "Xuất log"; setOnClickListener { Toast.makeText(this@MainActivity, debug.export(), Toast.LENGTH_LONG).show() } })
+        AlertDialog.Builder(this).setTitle("Cài đặt / Debug").setView(panel).setPositiveButton("Đóng", null).show()
+    }
+    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        super.onActivityResult(request, result, data)
+        if (request == 40 && result == RESULT_OK) data?.data?.let { uri ->
+            try {
+                contentResolver.takePersistableUriPermission(uri, data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION))
+                debug.folder(uri)
+                Toast.makeText(this, debug.export(), Toast.LENGTH_LONG).show()
+            } catch (error: SecurityException) { Toast.makeText(this, "Không được cấp quyền thư mục", Toast.LENGTH_LONG).show() }
+        }
+    }
     private fun stopSession() {
         remote?.release(); remote?.onStatus = null; remote?.onRelease = null
         if (bound) { unbindService(connection); bound = false }
         remote = null; stopService(Intent(this, RemoteService::class.java)); status.text = "Phiên đã dừng"
     }
     override fun onPause() { remote?.release(); super.onPause() }
-    override fun onSaveInstanceState(outState: Bundle) { outState.putBoolean("session", bound); super.onSaveInstanceState(outState) }
     override fun onDestroy() {
         remote?.onStatus = null; remote?.onRelease = null
         if (bound) unbindService(connection)

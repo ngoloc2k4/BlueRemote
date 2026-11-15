@@ -1,5 +1,9 @@
 # BlueRemote
 
+## Debug (0.3)
+
+App không tự bật phiên khi khôi phục Activity. Bật Cài đặt / Debug → Ghi log, chọn/tạo thư mục `BlueRemote` ở gốc bộ nhớ trong bằng trình chọn thư mục Android. Quyền được lưu cho lần sau. Sau khi tái hiện lỗi, bấm Xuất log để ghi `/storage/emulated/0/BlueRemote/BlueRemote-debug.log` nếu chọn đúng thư mục. Log nội bộ giới hạn khoảng 512 KB, xuất ghi đè file cùng tên; không tự xuất liên tục. Log có model, trạng thái kết nối, descriptor, GET_REPORT/SET_PROTOCOL và report chuột; nội dung report bàn phím được che. Không xem `sendReport=true` là bằng chứng máy đích đã thực hiện thao tác. Cần log máy thật để xác định lỗi vuốt thành âm lượng/khóa màn hình.
+
 APK mới nhất: https://github.com/ngoloc2k4/BlueRemote/releases/tag/latest
 
 Sau mỗi build thành công trên main, Actions thay APK trong release `latest`, cập nhật tag tới commit đã build và xóa các release cũ. Build lỗi giữ nguyên bản phát hành trước. Repository private nên cần đăng nhập GitHub có quyền truy cập để tải.

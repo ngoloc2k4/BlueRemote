@@ -49,6 +49,10 @@ jobs:
             gh release upload latest "$RUNNER_TEMP/BlueRemote.apk" --clobber
             gh api --method PATCH "repos/$GH_REPO/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true
             gh release edit latest --title "BlueRemote · build $GITHUB_RUN_NUMBER" --notes-file "$RUNNER_TEMP/release.md" --latest
+            gh api "repos/$GH_REPO/releases/tags/latest" --jq '.assets[] | select(.name != "BlueRemote.apk") | .id' |
+              while read -r asset_id; do
+                gh api --method DELETE "repos/$GH_REPO/releases/assets/$asset_id"
+              done
           else
             gh release create latest "$RUNNER_TEMP/BlueRemote.apk" --target "$GITHUB_SHA" --title "BlueRemote · build $GITHUB_RUN_NUMBER" --notes-file "$RUNNER_TEMP/release.md" --latest
           fi
