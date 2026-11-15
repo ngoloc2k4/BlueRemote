@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true
@@ -37,6 +37,25 @@ jobs:
           name: BlueRemote-dev-${{ github.run_number }}
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+      - name: Publish latest APK and remove older releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/BlueRemote.apk"
+          printf 'Build #%s · commit `%s`\n\nAPK ký dev cố định. Test và lint đã qua trên GitHub Actions.\n\nLần đầu nâng từ 0.1: quên ghép đôi Bluetooth trên cả hai máy rồi ghép lại.\n' "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" > "$RUNNER_TEMP/release.md"
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest "$RUNNER_TEMP/BlueRemote.apk" --clobber
+            gh api --method PATCH "repos/$GH_REPO/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true
+            gh release edit latest --title "BlueRemote · build $GITHUB_RUN_NUMBER" --notes-file "$RUNNER_TEMP/release.md" --latest
+          else
+            gh release create latest "$RUNNER_TEMP/BlueRemote.apk" --target "$GITHUB_SHA" --title "BlueRemote · build $GITHUB_RUN_NUMBER" --notes-file "$RUNNER_TEMP/release.md" --latest
+          fi
+          gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.tag_name != "latest") | .id' |
+            while read -r release_id; do
+              gh api --method DELETE "repos/$GH_REPO/releases/$release_id"
+            done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

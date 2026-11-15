@@ -1,5 +1,9 @@
 # BlueRemote
 
+APK mới nhất: https://github.com/ngoloc2k4/BlueRemote/releases/tag/latest
+
+Sau mỗi build thành công trên main, Actions thay APK trong release `latest`, cập nhật tag tới commit đã build và xóa các release cũ. Build lỗi giữ nguyên bản phát hành trước. Repository private nên cần đăng nhập GitHub có quyền truy cập để tải.
+
 ## Bản 0.2
 
 Quên ghép đôi cũ trên cả hai máy rồi ghép lại sau khi cài bản này: descriptor bổ sung chuột tọa độ tuyệt đối. Touchpad tương đối mặc định tính theo mật độ màn hình, chỉnh độ nhạy 0.25–2× và gom chuyển động mỗi 16 ms. Tọa độ tuyệt đối là thử nghiệm; dấu cộng chỉ biểu diễn vị trí gửi, HID không trả lại vị trí con trỏ thực tế. Máy đích quyết định con trỏ và cách ánh xạ khi xoay màn hình.
