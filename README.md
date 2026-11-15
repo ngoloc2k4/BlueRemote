@@ -1,5 +1,11 @@
 # BlueRemote
 
+## Tương thích HID (0.4)
+
+Profile mặc định chuột + bàn phím dùng report protocol, không quảng bá boot subclass cho thiết bị kết hợp. Tạm tắt report tọa độ tuyệt đối. Nếu máy đích vẫn hiểu sai, Cài đặt → Chọn profile HID → Chỉ chuột hoặc Chỉ bàn phím: mỗi profile đơn dùng report không có ID và hỗ trợ boot protocol (chuột ba byte, bàn phím tám byte). Mỗi lần đổi profile cần quên ghép đôi ở cả hai máy rồi bật phiên và ghép lại. Đây là bản sửa tương thích chưa xác nhận trên Xiaomi Pad 5 Pro.
+
+Bật debug giữa phiên cũng chụp trạng thái/descriptor hiện tại. `localAccepted` chỉ xác nhận API phía gửi, `receiverConfirmed=unknown` luôn giữ rõ giới hạn. Xuất log dùng `BlueRemote-debug.txt` hoặc ghi đè file log cũ đã có đuôi `.log.txt`; không xóa các bản log lịch sử do người dùng đã xuất.
+
 ## Debug (0.3)
 
 App không tự bật phiên khi khôi phục Activity. Bật Cài đặt / Debug → Ghi log, chọn/tạo thư mục `BlueRemote` ở gốc bộ nhớ trong bằng trình chọn thư mục Android. Quyền được lưu cho lần sau. Sau khi tái hiện lỗi, bấm Xuất log để ghi `/storage/emulated/0/BlueRemote/BlueRemote-debug.log` nếu chọn đúng thư mục. Log nội bộ giới hạn khoảng 512 KB, xuất ghi đè file cùng tên; không tự xuất liên tục. Log có model, trạng thái kết nối, descriptor, GET_REPORT/SET_PROTOCOL và report chuột; nội dung report bàn phím được che. Không xem `sendReport=true` là bằng chứng máy đích đã thực hiện thao tác. Cần log máy thật để xác định lỗi vuốt thành âm lượng/khóa màn hình.

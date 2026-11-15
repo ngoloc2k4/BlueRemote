@@ -21,7 +21,6 @@ class MainActivity : Activity() {
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             remote = (binder as RemoteService.LocalBinder).service
-            remote?.setAbsolute(touchpad.absolute)
             remote?.onRelease = { drag.isChecked = false }
             remote?.onStatus = { status.text = it }; status.text = remote?.status
         }
@@ -47,18 +46,14 @@ class MainActivity : Activity() {
         row("Bật phiên" to { startSession() }, "Ghép đôi" to { discoverable() }, "Kết nối" to { chooseHost() })
         layout.addView(TextView(this).apply { text = "Chạm: click • Hai ngón: cuộn • Ghép đôi từ cài đặt Bluetooth của máy đích" })
         touchpad = Touchpad(this) { remote }
-        layout.addView(Switch(this).apply {
-            text = "Tọa độ tuyệt đối (thử nghiệm)"
-            setOnCheckedChangeListener { _, enabled -> remote?.setAbsolute(enabled); touchpad.absolute = enabled; touchpad.invalidate() }
-        })
-        val speed = TextView(this).apply { text = "Độ nhạy: 1.0× • Dấu + chỉ là vị trí gửi, không phải phản hồi máy đích" }
+        val speed = TextView(this).apply { text = "Độ nhạy: 1.0× • Touchpad tương đối" }
         layout.addView(speed)
         layout.addView(SeekBar(this).apply {
             max = 175; progress = 75
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar, value: Int, user: Boolean) {
                     touchpad.sensitivity = (value + 25) / 100f
-                    speed.text = "Độ nhạy: ${touchpad.sensitivity}× • Tọa độ theo toàn màn hình đích"
+                    speed.text = "Độ nhạy: ${touchpad.sensitivity}× • Touchpad tương đối"
                 }
                 override fun onStartTrackingTouch(bar: SeekBar) {}
                 override fun onStopTrackingTouch(bar: SeekBar) {}
@@ -110,7 +105,19 @@ class MainActivity : Activity() {
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 16, 24, 16) }
         panel.addView(Switch(this).apply {
             text = "Bật ghi log debug"; isChecked = debug.enabled
-            setOnCheckedChangeListener { _, enabled -> debug.enabled = enabled }
+            setOnCheckedChangeListener { _, enabled -> debug.enabled = enabled; remote?.debugSnapshot() }
+        })
+        panel.addView(Button(this).apply {
+            text = "Chọn profile HID"
+            setOnClickListener {
+                val profiles = HidReports.Profile.values()
+                AlertDialog.Builder(this@MainActivity).setTitle("Đổi profile cần quên ghép đôi cả hai máy")
+                    .setItems(profiles.map { it.label }.toTypedArray()) { _, index ->
+                        stopSession()
+                        getSharedPreferences("debug", MODE_PRIVATE).edit().putString("profile", profiles[index].name).apply()
+                        status.text = "Đã chọn ${profiles[index].label}. Quên ghép đôi cả hai máy, Bật phiên rồi ghép lại."
+                    }.show()
+            }
         })
         panel.addView(TextView(this).apply {
             text = "Bật debug, thử kết nối/vuốt/gõ, sau đó Xuất log. Chọn hoặc tạo thư mục BlueRemote trong Bộ nhớ trong để lưu tại /storage/emulated/0/BlueRemote/. Log không chứa nội dung văn bản/phím gõ."

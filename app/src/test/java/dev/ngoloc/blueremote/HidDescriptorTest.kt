@@ -1,0 +1,43 @@
+package dev.ngoloc.blueremote
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class HidDescriptorTest {
+    // Decode HID short items independently of the encoder to verify report wire lengths.
+    private fun inputBits(bytes: ByteArray): Map<Int, Int> {
+        val totals = mutableMapOf<Int, Int>()
+        var offset = 0; var size = 0; var count = 0; var id = 0; var depth = 0
+        while (offset < bytes.size) {
+            val prefix = bytes[offset++].toInt() and 255
+            val length = when (prefix and 3) { 3 -> 4; else -> prefix and 3 }
+            assertTrue(offset + length <= bytes.size)
+            var value = 0
+            repeat(length) { value = value or ((bytes[offset++].toInt() and 255) shl (8 * it)) }
+            when (prefix and 252) {
+                0x74 -> size = value
+                0x94 -> count = value
+                0x84 -> id = value
+                0x80 -> totals[id] = (totals[id] ?: 0) + size * count
+                0xA0 -> depth++
+                0xC0 -> depth--
+            }
+            assertTrue(depth >= 0)
+        }
+        assertEquals(0, depth)
+        return totals
+    }
+    @Test fun combinedHasOnlyMouseAndKeyboardReports() {
+        assertEquals(mapOf(1 to 32, 2 to 64), inputBits(HidReports.descriptor(HidReports.Profile.COMBINED)))
+        assertEquals(0, HidReports.Profile.COMBINED.subclass.toInt())
+        assertNull(HidReports.wireId(HidReports.Profile.COMBINED, 3))
+    }
+    @Test fun standaloneProfilesUseUnnumberedReports() {
+        assertEquals(mapOf(0 to 32), inputBits(HidReports.descriptor(HidReports.Profile.MOUSE)))
+        assertEquals(mapOf(0 to 64), inputBits(HidReports.descriptor(HidReports.Profile.KEYBOARD)))
+        assertEquals(0, HidReports.wireId(HidReports.Profile.MOUSE, 1))
+        assertNull(HidReports.wireId(HidReports.Profile.MOUSE, 2))
+        assertEquals(0, HidReports.wireId(HidReports.Profile.KEYBOARD, 2))
+        assertNull(HidReports.wireId(HidReports.Profile.KEYBOARD, 1))
+    }
+}

@@ -35,15 +35,15 @@ class DebugLog(private val context: Context) {
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
             var target: Uri? = null
             context.contentResolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { rows ->
-                while (rows.moveToNext()) if (rows.getString(1) == "BlueRemote-debug.log") {
+                while (rows.moveToNext()) if (rows.getString(1) in listOf("BlueRemote-debug.txt", "BlueRemote-debug.log.txt", "BlueRemote-debug.log")) {
                     target = DocumentsContract.buildDocumentUriUsingTree(tree, rows.getString(0))
                 }
             }
-            val destination = target ?: DocumentsContract.createDocument(context.contentResolver, root, "text/plain", "BlueRemote-debug.log")
+            val destination = target ?: DocumentsContract.createDocument(context.contentResolver, root, "text/plain", "BlueRemote-debug.txt")
                 ?: return "Không tạo được log"
             val bytes = synchronized(DebugLog::class.java) { if (file.exists()) file.readBytes() else "Chưa có log".toByteArray() }
             context.contentResolver.openOutputStream(destination, "wt")?.use { it.write(bytes) } ?: return "Không mở được file log"
-            "Đã xuất BlueRemote-debug.log vào thư mục đã chọn"
+            "Đã xuất log vào thư mục đã chọn (ghi đè file log có sẵn)"
         } catch (error: Exception) { "Xuất log lỗi: ${error.message}" }
     }
 }
