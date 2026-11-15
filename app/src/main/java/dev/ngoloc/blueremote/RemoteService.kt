@@ -94,8 +94,8 @@ class RemoteService : Service(), RemoteInput {
         }
     }
     private val listener = object : BluetoothProfile.ServiceListener {
-        override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
-            if (destroyed) { adapter?.closeProfileProxy(profile, proxy); return }
+        override fun onServiceConnected(profileId: Int, proxy: BluetoothProfile) {
+            if (destroyed) { adapter?.closeProfileProxy(profileId, proxy); return }
             hid = proxy as BluetoothHidDevice
             val info = BluetoothHidDeviceAppSdpSettings("BlueRemote ${profile.name}", "Mouse and keyboard", "BlueRemote", profile.subclass, HidReports.descriptor(profile))
             debugSnapshot()

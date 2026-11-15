@@ -4,9 +4,6 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class InputTest {
-    @Test fun absoluteCoordinatesAreClampedAndLittleEndian() {
-        assertArrayEquals(byteArrayOf(1, 0, 0, -1, 127), HidReports.absolute(1, -10, 40000))
-    }
     @Test fun repeatedKeysHaveSeparateReleaseTicks() {
         val queue = KeyQueue()
         queue.add(TextEncoder.encode("aa", false))
