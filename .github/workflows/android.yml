@@ -52,9 +52,9 @@ jobs:
           if [ "$(gh release view "$release_tag" --json isDraft --jq .isDraft)" = true ]; then
             gh release upload "$release_tag" "$RUNNER_TEMP/BlueRemote.apk" --clobber
           fi
-          asset_id=$(gh api "repos/$GH_REPO/releases/tags/$release_tag" --jq '.assets[] | select(.name == "BlueRemote.apk") | .id')
-          test -n "$asset_id"
-          gh api -H 'Accept: application/octet-stream' "repos/$GH_REPO/releases/assets/$asset_id" > "$RUNNER_TEMP/verified.apk"
+          asset_url=$(gh release view "$release_tag" --json assets --jq '.assets[] | select(.name == "BlueRemote.apk") | .apiUrl')
+          test -n "$asset_url"
+          gh api -H 'Accept: application/octet-stream' "$asset_url" > "$RUNNER_TEMP/verified.apk"
           cmp "$RUNNER_TEMP/BlueRemote.apk" "$RUNNER_TEMP/verified.apk"
           gh release edit "$release_tag" --draft=false --latest
           # Delete previous releases only after the verified new release is public to repo readers.
