@@ -128,7 +128,7 @@ class MainActivity : Activity() {
         super.onActivityResult(request, result, data)
         if (request == 40 && result == RESULT_OK) data?.data?.let { uri ->
             try {
-                contentResolver.takePersistableUriPermission(uri, data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION))
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                 debug.folder(uri)
                 Toast.makeText(this, debug.export(), Toast.LENGTH_LONG).show()
             } catch (error: SecurityException) { Toast.makeText(this, "Không được cấp quyền thư mục", Toast.LENGTH_LONG).show() }

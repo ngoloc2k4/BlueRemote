@@ -13,7 +13,10 @@ class DebugLog(private val context: Context) {
     private val preferences = context.getSharedPreferences("debug", Context.MODE_PRIVATE)
     var enabled: Boolean
         get() = preferences.getBoolean("enabled", false)
-        set(value) { preferences.edit().putBoolean("enabled", value).apply(); write("debug=$value") }
+        set(value) {
+            preferences.edit().putBoolean("enabled", value).apply()
+            write("debug=$value Android=${android.os.Build.VERSION.SDK_INT} model=${android.os.Build.MANUFACTURER}/${android.os.Build.MODEL}")
+        }
     private val file get() = File(context.filesDir, "debug.log")
     fun write(message: String) {
         if (!enabled) return
