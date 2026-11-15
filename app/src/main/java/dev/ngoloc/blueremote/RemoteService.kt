@@ -17,13 +17,42 @@ class RemoteService : Service(), RemoteInput {
     var onStatus: ((String) -> Unit)? = null
     private var buttons = 0
     private var destroyed = false
+    private val handler = Handler(Looper.getMainLooper())
+    private val keys = KeyQueue()
+    private var pendingX = 0
+    private var pendingY = 0
+    private var pendingWheel = 0
+    private var absoluteMode = false
+    private var absoluteX = 16384
+    private var absoluteY = 16384
+    private var pointPending = false
+    private var clickRelease = false
+    private var lastKeyboard = HidReports.keyboard()
+    var keyInterval = 30L
+    private var nextKeyAt = 0L
+    private val pump = object : Runnable {
+        override fun run() {
+            if (host != null) {
+                if (clickRelease) { sendPointer(buttons); clickRelease = false }
+                flushPointer()
+                if (SystemClock.uptimeMillis() >= nextKeyAt) {
+                    keys.next()?.let {
+                        lastKeyboard = it
+                        if (!send(2, it)) { keys.clear(); send(2, HidReports.keyboard()) }
+                        nextKeyAt = SystemClock.uptimeMillis() + keyInterval
+                    }
+                }
+            }
+            handler.postDelayed(this, 16)
+        }
+    }
     var onRelease: (() -> Unit)? = null
     private fun update(value: String) { status = value; onStatus?.invoke(value) }
 
     private val callback = object : BluetoothHidDevice.Callback() {
         override fun onAppStatusChanged(device: BluetoothDevice?, active: Boolean) {
             registered = active
-            if (!active) { host = null; buttons = 0 }
+            if (!active) { host = null; release() }
             update(if (active) "Sẵn sàng — chọn thiết bị đã ghép đôi" else "HID đã bị hủy đăng ký. Dừng rồi bật lại phiên.")
         }
         override fun onConnectionStateChanged(device: BluetoothDevice, state: Int) {
@@ -32,12 +61,17 @@ class RemoteService : Service(), RemoteInput {
                 update("Đã kết nối: ${device.name ?: device.address}")
             } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
                 if (host == device) host = null
-                buttons = 0; onRelease?.invoke(); update("Đã ngắt kết nối")
+                release(); update("Đã ngắt kết nối")
             } else update("Đang thay đổi kết nối…")
         }
         override fun onGetReport(device: BluetoothDevice, type: Byte, id: Byte, size: Int) {
-            if (type == BluetoothHidDevice.REPORT_TYPE_INPUT && id.toInt() in 1..2) {
-                hid?.replyReport(device, type, id, if (id.toInt() == 1) HidReports.mouse(buttons) else HidReports.keyboard())
+            if (type == BluetoothHidDevice.REPORT_TYPE_INPUT && id.toInt() in 1..3) {
+                val report = when (id.toInt()) {
+                    1 -> HidReports.mouse(if (absoluteMode) 0 else buttons)
+                    2 -> lastKeyboard
+                    else -> HidReports.absolute(if (absoluteMode) buttons else 0, absoluteX, absoluteY)
+                }
+                hid?.replyReport(device, type, id, report)
             } else hid?.reportError(device, BluetoothHidDevice.ERROR_RSP_UNSUPPORTED_REQ)
         }
     }
@@ -50,11 +84,13 @@ class RemoteService : Service(), RemoteInput {
         }
         override fun onServiceDisconnected(profile: Int) {
             hid = null; host = null; registered = false; buttons = 0
+            release()
             update("Bluetooth không khả dụng. Dừng rồi bật lại phiên.")
         }
     }
     override fun onCreate() {
         super.onCreate()
+        handler.post(pump)
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel("remote", "Phiên điều khiển", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
@@ -73,21 +109,62 @@ class RemoteService : Service(), RemoteInput {
         if (host != null) { update("Dừng phiên hiện tại trước khi đổi thiết bị"); return }
         if (hid?.connect(device) != true) update("Không bắt đầu được kết nối")
     }
-    private fun send(id: Int, data: ByteArray) { host?.let { if (hid?.sendReport(it, id, data) != true) update("Không gửi được thao tác") } }
+    private fun send(id: Int, data: ByteArray): Boolean {
+        val device = host ?: return false
+        val sent = hid?.sendReport(device, id, data) == true
+        if (!sent) update("Không gửi được thao tác — dừng gửi và kết nối lại")
+        return sent
+    }
     override fun move(x: Int, y: Int) {
-        var dx = x; var dy = y
-        while (dx != 0 || dy != 0) {
-            val sx = dx.coerceIn(-127, 127); val sy = dy.coerceIn(-127, 127)
-            send(1, HidReports.mouse(buttons, sx, sy)); dx -= sx; dy -= sy
+        if (host == null) return
+        pendingX = (pendingX + x).coerceIn(-1024, 1024)
+        pendingY = (pendingY + y).coerceIn(-1024, 1024)
+    }
+    override fun point(x: Int, y: Int) {
+        if (host == null) return
+        absoluteX = x; absoluteY = y; pointPending = true
+    }
+    fun setAbsolute(enabled: Boolean) { release(); absoluteMode = enabled }
+    private fun flushPointer() {
+        if (pointPending && absoluteMode) { sendPointer(buttons); pointPending = false }
+        if (pendingX != 0 || pendingY != 0 || pendingWheel != 0) {
+            val dx = pendingX.coerceIn(-127, 127); val dy = pendingY.coerceIn(-127, 127)
+            val wheel = pendingWheel.coerceIn(-127, 127)
+            send(1, HidReports.mouse(if (absoluteMode) 0 else buttons, dx, dy, wheel))
+            pendingX -= dx; pendingY -= dy; pendingWheel -= wheel
         }
     }
-    override fun scroll(amount: Int) = send(1, HidReports.mouse(buttons, wheel = amount))
-    fun hold(down: Boolean) { buttons = if (down) 1 else 0; send(1, HidReports.mouse(buttons)) }
-    override fun click(right: Boolean) { send(1, HidReports.mouse(buttons or if (right) 2 else 1)); send(1, HidReports.mouse(buttons)) }
-    fun key(code: Int, modifiers: Int = 0) { send(2, HidReports.keyboard(code, modifiers)); send(2, HidReports.keyboard()) }
-    override fun release() { buttons = 0; send(1, HidReports.mouse(0)); send(2, HidReports.keyboard()); onRelease?.invoke() }
+    private fun sendPointer(mask: Int) {
+        if (absoluteMode) send(3, HidReports.absolute(mask, absoluteX, absoluteY))
+        else send(1, HidReports.mouse(mask))
+    }
+    override fun scroll(amount: Int) { if (host != null) pendingWheel = (pendingWheel + amount).coerceIn(-127, 127) }
+    fun hold(down: Boolean) { buttons = if (down && host != null) 1 else 0; sendPointer(buttons) }
+    override fun click(right: Boolean) {
+        if (host == null || clickRelease) return
+        flushPointer(); sendPointer(buttons or if (right) 2 else 1); clickRelease = true
+    }
+    fun key(code: Int, modifiers: Int = 0) {
+        if (host == null) { update("Chưa kết nối"); return }
+        if (!keys.add(listOf(KeyStroke(code, modifiers)))) update("Hàng đợi đầy")
+    }
+    fun text(value: String, telex: Boolean): String {
+        if (host == null) return "Chưa kết nối"
+        if (keys.busy) return "Đang gửi. Chờ hoặc chọn Hủy gửi."
+        return try {
+            val encoded = TextEncoder.encode(value, telex)
+            if (keys.add(encoded)) "Đã xếp ${encoded.size} phím; khoảng ${encoded.size * keyInterval * 2 / 1000} giây. Giữ app mở."
+            else "Đoạn văn bản quá dài"
+        } catch (error: IllegalArgumentException) { error.message ?: "Văn bản không hỗ trợ" }
+    }
+    override fun release() {
+        keys.clear(); lastKeyboard = HidReports.keyboard()
+        pendingX = 0; pendingY = 0; pendingWheel = 0; pointPending = false; clickRelease = false
+        buttons = 0; sendPointer(0); send(2, lastKeyboard); onRelease?.invoke()
+    }
     override fun onDestroy() {
         destroyed = true
+        handler.removeCallbacksAndMessages(null)
         release(); host?.let { hid?.disconnect(it) }; hid?.unregisterApp()
         hid?.let { adapter?.closeProfileProxy(BluetoothProfile.HID_DEVICE, it) }
         onStatus?.invoke("Phiên đã dừng"); onStatus = null

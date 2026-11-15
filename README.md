@@ -1,5 +1,13 @@
 # BlueRemote
 
+## Bản 0.2
+
+Quên ghép đôi cũ trên cả hai máy rồi ghép lại sau khi cài bản này: descriptor bổ sung chuột tọa độ tuyệt đối. Touchpad tương đối mặc định tính theo mật độ màn hình, chỉnh độ nhạy 0.25–2× và gom chuyển động mỗi 16 ms. Tọa độ tuyệt đối là thử nghiệm; dấu cộng chỉ biểu diễn vị trí gửi, HID không trả lại vị trí con trỏ thực tế. Máy đích quyết định con trỏ và cách ánh xạ khi xoay màn hình.
+
+Bàn phím PC có F1–F12, dấu câu, Ctrl/Shift/Alt/Win và phím điều hướng. Ô văn bản nhận nhập/dán từ IME điện thoại; gửi đoạn tối đa 4.000 ký tự hoặc tự gửi từ khi nhập dấu cách/xuống dòng sau khi IME kết thúc composing. Nếu hàng đợi đang bận, nội dung được giữ trong ô để gửi lại. Có hủy gửi và nhịp 30/60 ms mỗi report; chuyển app sang nền sẽ hủy phần chưa gửi.
+
+Gửi ASCII yêu cầu layout US và Caps Lock tắt trên máy đích. Chuyển tiếng Việt thành Telex là thử nghiệm, yêu cầu bộ gõ Telex hỗ trợ bàn phím vật lý trên máy đích. Xem trước chuỗi rồi thử một câu trước; không đảm bảo nguyên văn, nhất là chữ Anh trộn tiếng Việt, chữ hoa và quy tắc đặt dấu. Emoji và Unicode ngoài phạm vi này được từ chối trước khi gửi. Đây là chuỗi phím, không phải clipboard.
+
 Điện thoại Android làm chuột và bàn phím Bluetooth HID cho thiết bị Android khác.
 
 Minimum Android 8 (API 26); chức năng remote cần Android 9+ (API 28) và firmware hỗ trợ HID Device. Android 8 hiển thị giải thích giới hạn. Không cần app nhận trên máy đích có hỗ trợ chuột/bàn phím Bluetooth.

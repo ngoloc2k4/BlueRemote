@@ -15,12 +15,12 @@ class MainActivity : Activity() {
     private var bound = false
     private lateinit var status: TextView
     private lateinit var layout: LinearLayout
-    private var shift = false
-    private var ctrl = false
     private lateinit var drag: Switch
+    private lateinit var touchpad: Touchpad
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             remote = (binder as RemoteService.LocalBinder).service
+            remote?.setAbsolute(touchpad.absolute)
             remote?.onRelease = { drag.isChecked = false }
             remote?.onStatus = { status.text = it }; status.text = remote?.status
         }
@@ -45,13 +45,31 @@ class MainActivity : Activity() {
         }
         row("Bật phiên" to { startSession() }, "Ghép đôi" to { discoverable() }, "Kết nối" to { chooseHost() })
         layout.addView(TextView(this).apply { text = "Chạm: click • Hai ngón: cuộn • Ghép đôi từ cài đặt Bluetooth của máy đích" })
-        layout.addView(Touchpad(this) { remote }, LinearLayout.LayoutParams(-1, 0, 1f))
+        touchpad = Touchpad(this) { remote }
+        layout.addView(Switch(this).apply {
+            text = "Tọa độ tuyệt đối (thử nghiệm)"
+            setOnCheckedChangeListener { _, enabled -> remote?.setAbsolute(enabled); touchpad.absolute = enabled; touchpad.invalidate() }
+        })
+        val speed = TextView(this).apply { text = "Độ nhạy: 1.0× • Dấu + chỉ là vị trí gửi, không phải phản hồi máy đích" }
+        layout.addView(speed)
+        layout.addView(SeekBar(this).apply {
+            max = 175; progress = 75
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, value: Int, user: Boolean) {
+                    touchpad.sensitivity = (value + 25) / 100f
+                    speed.text = "Độ nhạy: ${touchpad.sensitivity}× • Tọa độ theo toàn màn hình đích"
+                }
+                override fun onStartTrackingTouch(bar: SeekBar) {}
+                override fun onStopTrackingTouch(bar: SeekBar) {}
+            })
+        })
+        layout.addView(touchpad, LinearLayout.LayoutParams(-1, 0, 1f))
         row("Click trái" to { remote?.click() }, "Click phải" to { remote?.click(true) })
         drag = Switch(this).apply { text = "Giữ chuột để kéo"; setOnCheckedChangeListener { _, checked -> remote?.hold(checked) } }
         layout.addView(drag)
         row("↑" to { key(82) }, "↓" to { key(81) }, "←" to { key(80) }, "→" to { key(79) })
         row("Enter" to { key(40) }, "⌫" to { key(42) }, "Tab" to { key(43) }, "Esc" to { key(41) })
-        row("Bàn phím" to { keyboard() }, "Dừng" to { stopSession() })
+        row("Bàn phím" to { KeyboardDialog(this) { remote }.show() }, "Dừng" to { stopSession() })
         if (state?.getBoolean("session") == true) startSession()
     }
     private fun row(vararg actions: Pair<String, () -> Unit>) {
@@ -85,26 +103,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle("Thiết bị đã ghép đôi")
             .setItems(devices.map { it.name ?: it.address }.toTypedArray()) { _, index -> remote?.connect(devices[index]) }.show()
     }
-    private fun key(code: Int) { remote?.key(code, (if (shift) 2 else 0) or (if (ctrl) 1 else 0)) }
-    private fun keyboard() {
-        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        panel.addView(TextView(this).apply { text = "Layout US. Tiếng Việt phụ thuộc bộ gõ trên máy đích." })
-        for (letters in listOf("1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm")) {
-            val line = LinearLayout(this)
-            letters.forEach { letter ->
-                line.addView(Button(this).apply {
-                    text = letter.toString(); minWidth = 0; minimumWidth = 0; setPadding(0, 0, 0, 0)
-                    setOnClickListener { key(if (letter in 'a'..'z') letter - 'a' + 4 else if (letter == '0') 39 else letter - '1' + 30) }
-                }, LinearLayout.LayoutParams(0, -2, 1f))
-            }
-            panel.addView(line)
-        }
-        panel.addView(CheckBox(this).apply { text = "Shift"; isChecked = shift; setOnCheckedChangeListener { _, value -> shift = value } })
-        panel.addView(CheckBox(this).apply { text = "Ctrl"; isChecked = ctrl; setOnCheckedChangeListener { _, value -> ctrl = value } })
-        panel.addView(Button(this).apply { text = "Space"; setOnClickListener { key(44) } })
-        panel.addView(Button(this).apply { text = "⌫"; setOnClickListener { key(42) } })
-        AlertDialog.Builder(this).setView(panel).setPositiveButton("Đóng", null).show()
-    }
+    private fun key(code: Int) { remote?.key(code) }
     private fun stopSession() {
         remote?.release(); remote?.onStatus = null; remote?.onRelease = null
         if (bound) { unbindService(connection); bound = false }
