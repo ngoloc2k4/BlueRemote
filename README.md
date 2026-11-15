@@ -31,4 +31,4 @@ HidReports mã hóa giao thức; RemoteService sở hữu kết nối và phiên
 
 ## Kiểm chứng thiết bị thật
 
-CI kiểm tra report, lint và build; chưa xác nhận tương thích Bluetooth thực tế. Cần hai điện thoại để kiểm tra ghép đôi, click/cuộn/kéo, Ctrl và Shift, ngắt khi giữ chuột, tắt/bật Bluetooth, chuyển nền, khóa màn hình, kết nối lại và cài APK mới đè APK cũ. Firmware có thể hủy đăng ký HID khi app không còn foreground. Bản đầu chưa tự kết nối lại hoặc nhập Unicode từ IME.
+CI kiểm tra report, hàng đợi phím, mã hóa US/Telex, lint và build; chưa xác nhận tương thích Bluetooth thực tế. Cần hai điện thoại để kiểm tra ghép đôi, click/cuộn/kéo, Ctrl và Shift, ngắt khi giữ chuột, tắt/bật Bluetooth, chuyển nền, khóa màn hình, kết nối lại và cài APK mới đè APK cũ. Firmware có thể hủy đăng ký HID khi app không còn foreground. Chưa tự kết nối lại hoặc truyền Unicode nguyên văn.

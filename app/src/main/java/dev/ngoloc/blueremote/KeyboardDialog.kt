@@ -13,13 +13,14 @@ class KeyboardDialog(private val context: Context, private val remote: () -> Rem
         val panel = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         fun row(keys: List<Pair<String, Int>>) {
             val line = LinearLayout(context)
+            line.minimumWidth = (680 * context.resources.displayMetrics.density).toInt()
             keys.forEach { (label, code) ->
                 line.addView(Button(context).apply {
                     text = label; textSize = 12f; minWidth = 0; minimumWidth = 0; setPadding(0, 0, 0, 0)
                     setOnClickListener { remote()?.key(code, modifiers) }
                 }, LinearLayout.LayoutParams(0, -2, 1f))
             }
-            panel.addView(line)
+            panel.addView(HorizontalScrollView(context).apply { addView(line) })
         }
         row(listOf("Esc" to 41) + (1..12).map { "F$it" to (57 + it) })
         listOf("`1234567890-=", "qwertyuiop[]\\", "asdfghjkl;'", "zxcvbnm,./").forEach { chars ->
