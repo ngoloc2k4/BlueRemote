@@ -4,10 +4,11 @@ import android.content.Context
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
-import android.widget.EditText
+import androidx.appcompat.widget.AppCompatEditText
 
 /** Notify after IME operations settle, including span-only composition completion. */
-class ComposingEditText(context: Context) : EditText(context) {
+class ComposingEditText(context: Context) : AppCompatEditText(context) {
+    override fun getText(): android.text.Editable = requireNotNull(super.getText())
     var onImeSettled: () -> Unit = {}
     var onDeleteEmpty: () -> Unit = {}
     var onEnter: () -> Unit = {}
