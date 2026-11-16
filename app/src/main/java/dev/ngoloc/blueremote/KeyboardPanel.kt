@@ -64,6 +64,7 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
         view.addView(context.action("Khôi phục phần gõ trực tiếp vừa xếp hàng", true) {
             if (input.text.isNotEmpty()) result.text = "Ô nhập đang có nội dung. Sao chép/cất nội dung trước khi khôi phục."
             else {
+                directArmed = false
                 clearing = true
                 input.setText(preferences.getString("lastQueued", ""))
                 clearing = false
@@ -156,6 +157,7 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
         sendText()
     }
     fun showTransfer(transfer: RemoteService.Transfer) {
+        if (transfer.state.startsWith("Đã dừng")) directArmed = false
         progress.progress = if (transfer.total == 0) 0 else transfer.done * 100 / transfer.total
         transferLabel.text = "${transfer.state} · ${transfer.done / 2}/${transfer.total / 2} phím (phía gửi)"
         if (transfer.done == transfer.total) input.post { flushDirect() }
