@@ -1,5 +1,11 @@
 # BlueRemote
 
+## Bản 0.8
+
+Con lăn ảo bên phải touchpad: giữ ngón tay trên vùng Con lăn rồi vuốt dọc để phát các nấc cuộn, nhấc ngón dừng. Cài đặt có Đảo chiều cuộn, lưu qua lần mở app và áp dụng cho con lăn lẫn cử chỉ hai ngón. Hai ngón lấy chuyển động tâm của hai điểm chạm và gom phần dịch chuyển lẻ. Nút Cuộn lên/xuống vẫn giữ ý nghĩa theo nhãn.
+
+Trong tab Bàn phím có ba chế độ: Soạn & gửi, Gõ trực tiếp, PC keyboard. PC keyboard ẩn ô soạn và bàn phím hệ thống, hiện luôn khối phím PC đầy đủ; bản nháp được giữ khi đổi mode. HID/SDP giữ nguyên 0.6.
+
 ## Bản 0.7 — giao diện và nhập liệu
 
 Theme Material 3 sáng/tối; tab Touchpad/Bàn phím, cửa sổ rộng từ 600dp có hai vùng song song. Độ nhạy, nhịp gửi, profile và debug nằm trong Cài đặt. Chưa kết nối thì touchpad và nút gửi bị vô hiệu hóa. Có nút cuộn thay cho cử chỉ hai ngón.

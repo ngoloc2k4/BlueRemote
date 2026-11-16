@@ -16,6 +16,9 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
     val view = context.column()
     private val preferences = context.getSharedPreferences("keyboard", Context.MODE_PRIVATE)
     private var direct = false
+    private var pcMode = false
+    private val textControls = mutableListOf<android.view.View>()
+    private var expandButton: MaterialButton? = null
     private var clearing = false
     private var directArmed = false
     private val result = context.label("Chọn ô nhập trên máy đích trước khi gửi.")
@@ -36,7 +39,7 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
     init {
         view.addView(context.label("Bàn phím", 22f))
         val modes = MaterialButtonToggleGroup(context).apply { isSingleSelection = true; isSelectionRequired = true }
-        listOf("Soạn & gửi", "Gõ trực tiếp").forEachIndexed { index, title ->
+        listOf("Soạn & gửi", "Gõ trực tiếp", "PC keyboard").forEachIndexed { index, title ->
             val button = context.action(title, true) {}.apply { id = android.view.View.generateViewId() }
             modes.addView(button, LinearLayout.LayoutParams(0, -2, 1f))
             if (index == 0) modes.check(button.id)
@@ -44,10 +47,15 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
                 remote()?.release()
                 directArmed = false
                 direct = index == 1
+                pcMode = index == 2
                 clearing = true
                 input.setText(preferences.getString(if (direct) "direct" else "draft", ""))
                 clearing = false
                 configureMode()
+                if (pcMode) {
+                    input.clearFocus()
+                    context.getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0)
+                }
             }
         }
         view.addView(modes)
@@ -71,6 +79,7 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
                 result.text = "Đã khôi phục để chỉnh sửa. Máy đích có thể đã nhận một phần; kiểm tra trước khi gửi lại."
             }
         })
+        textControls.addAll((2 until view.childCount).map(view::getChildAt))
         view.addView(result)
         view.addView(progress)
         view.addView(transferLabel)
@@ -102,6 +111,7 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
         view.addView(modifiersRow)
         view.addView(context.label("Ctrl/Shift/Alt/Win áp dụng một lần cho phím PC tiếp theo."))
         val expanded = context.action("Hiện bàn phím PC đầy đủ", true) { pc.visibility = if (pc.visibility == android.view.View.VISIBLE) android.view.View.GONE else android.view.View.VISIBLE }
+        expandButton = expanded
         view.addView(expanded)
         val keyboard = context.column()
         keyboard.minimumWidth = context.dp(680)
@@ -136,7 +146,13 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
         modifiers = 0; modifierButtons.forEach { it.isChecked = false }
     }
     private fun configureMode() {
+        textControls.forEach { it.visibility = if (pcMode) android.view.View.GONE else android.view.View.VISIBLE }
+        // Keep the mode explanation visible while hiding the text editor in PC mode.
+        modeHint.visibility = android.view.View.VISIBLE
+        pc.visibility = if (pcMode) android.view.View.VISIBLE else android.view.View.GONE
+        expandButton?.visibility = if (pcMode) android.view.View.GONE else android.view.View.VISIBLE
         modeHint.text = if (direct) "Chữ US gửi sau khi IME hoàn tất. Telex chờ dấu cách/xuống dòng. Backspace trong ô sửa phần chưa gửi; khi ô trống, xóa trên máy đích."
+            else if (pcMode) "Phím PC gửi trực tiếp đến máy đích. Ctrl/Shift/Alt/Win dùng cho phím tiếp theo."
             else "Soạn hoặc dán, sửa rồi nhấn Gửi. Không tự gửi. Bản nháp luôn được giữ để khôi phục."
         send.text = if (direct) "Gửi phần còn lại" else "Gửi đoạn văn"
     }

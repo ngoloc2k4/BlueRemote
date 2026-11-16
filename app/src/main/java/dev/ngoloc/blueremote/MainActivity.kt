@@ -24,6 +24,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var keyboard: KeyboardPanel
     private lateinit var connectButton: com.google.android.material.button.MaterialButton
     private lateinit var controls: LinearLayout
+    private lateinit var wheel: ScrollWheel
     private val debug by lazy { DebugLog(this) }
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -76,7 +77,11 @@ class MainActivity : AppCompatActivity() {
         mouse.addView(label("Một ngón di chuyển • Chạm để click • Hai ngón cuộn"))
         touchpad = Touchpad(this) { remote }
         touchpad.sensitivity = getSharedPreferences("ui", MODE_PRIVATE).getFloat("sensitivity", 1f)
-        mouse.addView(touchpad, LinearLayout.LayoutParams(-1, 0, 1f))
+        val pointerArea = LinearLayout(this)
+        pointerArea.addView(touchpad, LinearLayout.LayoutParams(0, -1, 1f))
+        wheel = ScrollWheel(this) { remote?.scroll(it) }
+        pointerArea.addView(wheel, LinearLayout.LayoutParams(dp(72), -1).apply { leftMargin = dp(8) })
+        mouse.addView(pointerArea, LinearLayout.LayoutParams(-1, 0, 1f))
         val clicks = LinearLayout(this)
         clicks.addView(action("Click trái", true) { remote?.click() }, LinearLayout.LayoutParams(0, -2, 1f))
         clicks.addView(action("Click phải", true) { remote?.click(true) }, LinearLayout.LayoutParams(0, -2, 1f))
@@ -125,7 +130,7 @@ class MainActivity : AppCompatActivity() {
         status.text = message
         val connected = remote?.connected == true
         connectButton.text = if (connected) "Ngắt kết nối" else if (remote == null) "Kết nối thiết bị" else "Chọn thiết bị"
-        touchpad.isEnabled = connected; drag.isEnabled = connected
+        touchpad.isEnabled = connected; drag.isEnabled = connected; wheel.isEnabled = connected
         keyboard.setConnected(connected)
     }
     private fun hasPermissions(): Boolean = Build.VERSION.SDK_INT < 31 ||
@@ -158,6 +163,11 @@ class MainActivity : AppCompatActivity() {
     }
     private fun settings() {
         val panel = column().apply { setPadding(dp(24), dp(16), dp(24), dp(16)) }
+        panel.addView(com.google.android.material.materialswitch.MaterialSwitch(this).apply {
+            text = "Đảo chiều cuộn (con lăn và hai ngón)"
+            isChecked = getSharedPreferences("ui", MODE_PRIVATE).getBoolean("reverseScroll", false)
+            setOnCheckedChangeListener { _, enabled -> getSharedPreferences("ui", MODE_PRIVATE).edit().putBoolean("reverseScroll", enabled).apply() }
+        })
         val sensitivity = label("Độ nhạy: ${touchpad.sensitivity}×")
         panel.addView(sensitivity)
         panel.addView(com.google.android.material.slider.Slider(this).apply {
