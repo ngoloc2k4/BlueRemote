@@ -36,6 +36,13 @@ class RemoteUiTest {
             assertEquals("Tiếng Việt\nhello", field.editText!!.text.toString())
             field.editText!!.setText("Bản nháp mới")
             assertEquals("Bản nháp mới", preferences.getString("draft", null))
+            val modes = (0 until panel.view.childCount).map(panel.view::getChildAt)
+                .filterIsInstance<com.google.android.material.button.MaterialButtonToggleGroup>().single()
+            modes.getChildAt(2).performClick()
+            assertEquals(android.view.View.GONE, field.visibility)
+            modes.getChildAt(0).performClick()
+            assertEquals(android.view.View.VISIBLE, field.visibility)
+            assertEquals("Bản nháp mới", field.editText!!.text.toString())
         } finally { controller.pause().stop().destroy() }
     }
 }
