@@ -35,6 +35,15 @@ class RemoteService : Service(), RemoteInput {
     private var lastKeyboard = HidReports.keyboard()
     var keyInterval = 30L
     private var nextKeyAt = 0L
+    data class Transfer(val done: Int, val total: Int, val state: String)
+    var transfer = Transfer(0, 0, "Chưa gửi"); private set
+    var onTransfer: ((Transfer) -> Unit)? = null
+    val connected get() = host != null
+    fun disconnect() { release(); host?.let { hid?.disconnect(it) } }
+    private fun progress(state: String) {
+        transfer = transfer.copy(done = transfer.total - keys.remainingReports, state = state)
+        onTransfer?.invoke(transfer)
+    }
     private val pump = object : Runnable {
         override fun run() {
             if (host != null) {
@@ -44,6 +53,7 @@ class RemoteService : Service(), RemoteInput {
                     keys.next()?.let {
                         lastKeyboard = it
                         send(HidReports.ID_KEYBOARD, it)
+                        if (host != null) progress(if (keys.busy) "Đang phát phím" else "Đã phát hết phím — chưa xác nhận nội dung máy đích")
                         nextKeyAt = SystemClock.uptimeMillis() + keyInterval
                     }
                 }
@@ -175,19 +185,27 @@ class RemoteService : Service(), RemoteInput {
     fun key(code: Int, modifiers: Int = 0) {
         if (profile == HidReports.Profile.MOUSE) { update("Profile chỉ chuột: đổi sang bàn phím trong Cài đặt"); return }
         if (host == null) { update("Chưa kết nối"); return }
-        if (!keys.add(listOf(KeyStroke(code, modifiers)))) update("Hàng đợi đầy")
+        if (keys.busy) { update("Đang gửi văn bản; dừng gửi trước khi dùng phím PC"); return }
+        if (keys.add(listOf(KeyStroke(code, modifiers)))) {
+            transfer = Transfer(0, 2, "Đang phát phím"); onTransfer?.invoke(transfer)
+        } else update("Hàng đợi đầy")
     }
-    fun text(value: String, telex: Boolean): String {
-        if (profile == HidReports.Profile.MOUSE) return "Profile chỉ chuột không gửi bàn phím"
-        if (host == null) return "Chưa kết nối"
-        if (keys.busy) return "Đang gửi. Chờ hoặc chọn Hủy gửi."
+    data class SendResult(val queued: Boolean, val message: String)
+    fun text(value: String, telex: Boolean): SendResult {
+        if (profile == HidReports.Profile.MOUSE) return SendResult(false, "Profile chỉ chuột không gửi bàn phím")
+        if (host == null) return SendResult(false, "Chưa kết nối")
+        if (keys.busy) return SendResult(false, "Đang gửi. Chờ hoặc chọn Dừng gửi.")
         return try {
             val encoded = TextEncoder.encode(value, telex)
-            if (keys.add(encoded)) "Đã xếp ${encoded.size} phím; khoảng ${encoded.size * keyInterval * 2 / 1000} giây. Giữ app mở."
-            else "Đoạn văn bản quá dài"
-        } catch (error: IllegalArgumentException) { error.message ?: "Văn bản không hỗ trợ" }
+            if (encoded.isEmpty()) return SendResult(false, "Nhập nội dung trước")
+            if (keys.add(encoded)) {
+                transfer = Transfer(0, encoded.size * 2, "Đang phát phím"); onTransfer?.invoke(transfer)
+                SendResult(true, "Đã xếp ${encoded.size} phím. Giữ app mở; bản nháp được giữ nguyên.")
+            } else SendResult(false, "Đoạn văn bản quá dài")
+        } catch (error: IllegalArgumentException) { SendResult(false, error.message ?: "Văn bản không hỗ trợ") }
     }
     override fun release() {
+        if (keys.busy) progress("Đã dừng — máy đích có thể mới nhận một phần. Bản nháp vẫn được giữ.")
         keys.clear(); lastKeyboard = HidReports.keyboard()
         pendingX = 0; pendingY = 0; pendingWheel = 0; clickRelease = false
         buttons = 0; sendPointer(0); send(HidReports.ID_KEYBOARD, lastKeyboard); onRelease?.invoke()

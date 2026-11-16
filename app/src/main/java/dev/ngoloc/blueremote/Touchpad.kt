@@ -14,8 +14,14 @@ class Touchpad(context: Context, private val remote: () -> RemoteInput?) : View(
     private var scrollRemainder = 0f
     private var remainderX = 0f
     private var remainderY = 0f
-    init { setBackgroundColor(0xffdce8f5.toInt()); contentDescription = "Touchpad: chạm để click, hai ngón để cuộn" }
+    init {
+        val color = android.util.TypedValue()
+        context.theme.resolveAttribute(com.google.android.material.R.attr.colorSurfaceContainer, color, true)
+        setBackgroundColor(color.data)
+        contentDescription = "Touchpad: chạm để click, hai ngón để cuộn"
+    }
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!isEnabled) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 x = event.x; y = event.y; travel = 0f; multiTouch = false

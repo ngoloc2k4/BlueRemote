@@ -1,5 +1,13 @@
 # BlueRemote
 
+## Bản 0.7 — giao diện và nhập liệu
+
+Theme Material 3 sáng/tối; tab Touchpad/Bàn phím, cửa sổ rộng từ 600dp có hai vùng song song. Độ nhạy, nhịp gửi, profile và debug nằm trong Cài đặt. Chưa kết nối thì touchpad và nút gửi bị vô hiệu hóa. Có nút cuộn thay cho cử chỉ hai ngón.
+
+Bàn phím mặc định **Soạn & gửi**: nhập/dán/chỉnh sửa rồi nhấn gửi, bản nháp được lưu nội bộ qua lần mở app và giữ sau khi gửi. **Gõ trực tiếp** là lựa chọn chủ động: US đợi IME commit; tiếng Việt Telex đợi kết thúc từ bằng khoảng trắng. Khi đang gửi, phần nhập mới được giữ lại để gửi tiếp lúc hàng đợi rỗng. Backspace ở ô trống gửi xóa lùi sang máy đích, có nút Enter/Backspace riêng. Mỗi phần gõ trực tiếp vừa xếp hàng có bản sao khôi phục; kiểm tra máy đích để tránh lặp phần đã nhận.
+
+Tiến độ đếm report/phím được phát phía gửi, không xác nhận nội dung máy đích. Dừng/chuyển app sang nền hủy phần chưa gửi; bản nháp và bản sao trực tiếp vẫn còn. Modifier Ctrl/Shift/Alt/Win dùng một lần cho phím PC kế tiếp. Cả khối chữ PC cuộn ngang cùng nhau, phím F và điều hướng ít dùng được thu gọn. Giữ nguyên descriptor/SDP 0.6; nâng từ 0.6 không thay cấu hình HID.
+
 ## Bản 0.6
 
 Sửa triệt để lỗi đảo ngược Report ID và SDP subclass:

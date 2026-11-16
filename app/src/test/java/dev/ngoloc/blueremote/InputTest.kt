@@ -4,6 +4,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class InputTest {
+    @Test fun queueTracksProgressUntilFinalRelease() {
+        val queue = KeyQueue()
+        queue.add(TextEncoder.encode("ab", false))
+        assertEquals(4, queue.remainingReports)
+        queue.next()
+        assertEquals(3, queue.remainingReports)
+        queue.next()
+        assertEquals(2, queue.remainingReports)
+        queue.next()
+        assertTrue(queue.busy)
+        assertEquals(1, queue.remainingReports)
+        queue.next()
+        assertFalse(queue.busy)
+        assertEquals(0, queue.remainingReports)
+    }
     @Test fun malformedCombiningMarksFailWithControlledError() {
         for (text in listOf("\u0302", "\u0301a", "b\u0302", "a\u0308")) {
             assertThrows(IllegalArgumentException::class.java) { TextEncoder.toTelex(text) }

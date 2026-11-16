@@ -1,0 +1,167 @@
+package dev.ngoloc.blueremote
+
+import android.content.Context
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.inputmethod.BaseInputConnection
+import android.widget.*
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.button.MaterialButtonToggleGroup
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.textfield.TextInputLayout
+
+/** Two explicit text modes; draft storage is independent from the transport queue. */
+class KeyboardPanel(private val context: Context, private val remote: () -> RemoteService?) {
+    val view = context.column()
+    private val preferences = context.getSharedPreferences("keyboard", Context.MODE_PRIVATE)
+    private var direct = false
+    private var clearing = false
+    private var directArmed = false
+    private val result = context.label("Chọn ô nhập trên máy đích trước khi gửi.")
+    private val progress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
+    private val transferLabel = context.label("Chưa gửi")
+    private val input = ComposingEditText(context)
+    private val field = TextInputLayout(context)
+    private val telex = MaterialSwitch(context).apply {
+        text = "Tiếng Việt qua Telex"; isChecked = preferences.getBoolean("telex", false)
+        setOnCheckedChangeListener { _, enabled -> preferences.edit().putBoolean("telex", enabled).apply() }
+    }
+    private val modeHint = context.label("")
+    private val send = context.action("Gửi đoạn văn") { sendText() }
+    private val pc = context.column()
+    private var modifiers = 0
+    private val modifierButtons = mutableListOf<MaterialButton>()
+
+    init {
+        view.addView(context.label("Bàn phím", 22f))
+        val modes = MaterialButtonToggleGroup(context).apply { isSingleSelection = true; isSelectionRequired = true }
+        listOf("Soạn & gửi", "Gõ trực tiếp").forEachIndexed { index, title ->
+            val button = context.action(title, true) {}.apply { id = android.view.View.generateViewId() }
+            modes.addView(button, LinearLayout.LayoutParams(0, -2, 1f))
+            if (index == 0) modes.check(button.id)
+            button.setOnClickListener {
+                remote()?.release()
+                directArmed = false
+                direct = index == 1
+                clearing = true
+                input.setText(preferences.getString(if (direct) "direct" else "draft", ""))
+                clearing = false
+                configureMode()
+            }
+        }
+        view.addView(modes)
+        view.addView(modeHint)
+        field.hint = "Nội dung gửi đến máy đích"
+        input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        input.minLines = 2; input.maxLines = 5
+        input.setText(preferences.getString("draft", ""))
+        field.addView(input)
+        view.addView(field)
+        view.addView(telex)
+        view.addView(context.label("Máy đích: layout US, Caps Lock tắt. Telex cần bộ gõ hỗ trợ bàn phím vật lý; emoji chưa hỗ trợ."))
+        view.addView(send)
+        view.addView(context.action("Khôi phục phần gõ trực tiếp vừa xếp hàng", true) {
+            if (input.text.isNotEmpty()) result.text = "Ô nhập đang có nội dung. Sao chép/cất nội dung trước khi khôi phục."
+            else {
+                clearing = true
+                input.setText(preferences.getString("lastQueued", ""))
+                clearing = false
+                result.text = "Đã khôi phục để chỉnh sửa. Máy đích có thể đã nhận một phần; kiểm tra trước khi gửi lại."
+            }
+        })
+        view.addView(result)
+        view.addView(progress)
+        view.addView(transferLabel)
+        view.addView(context.action("Dừng gửi / nhả phím", true) { directArmed = false; remote()?.release() })
+        input.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(text: Editable) {
+                preferences.edit().putString(if (direct) "direct" else "draft", text.toString()).apply()
+                if (!clearing) { directArmed = true; input.post { flushDirect() } }
+            }
+        })
+        input.onImeSettled = { flushDirect() }
+        input.onDeleteEmpty = { if (direct) remote()?.key(42) }
+        input.onEnter = { if (direct && input.text.isEmpty()) remote()?.key(40) else sendText() }
+        view.addView(context.label("Phím PC", 18f))
+        addKeyRow(listOf("Tab" to 43, "Esc" to 41, "⌫" to 42, "Enter" to 40))
+        addKeyRow(listOf("←" to 80, "↑" to 82, "↓" to 81, "→" to 79, "Space" to 44))
+        val modifiersRow = LinearLayout(context)
+        listOf("Ctrl" to 1, "Shift" to 2, "Alt" to 4, "Win" to 8).forEach { (name, bit) ->
+            val button = context.action(name, true) {}.apply {
+                isCheckable = true
+                setOnClickListener { modifiers = if (isChecked) modifiers or bit else modifiers and bit.inv() }
+                contentDescription = "$name cho phím tiếp theo"
+            }
+            modifierButtons.add(button)
+            modifiersRow.addView(button, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        view.addView(modifiersRow)
+        view.addView(context.label("Ctrl/Shift/Alt/Win áp dụng một lần cho phím PC tiếp theo."))
+        val expanded = context.action("Hiện bàn phím PC đầy đủ", true) { pc.visibility = if (pc.visibility == android.view.View.VISIBLE) android.view.View.GONE else android.view.View.VISIBLE }
+        view.addView(expanded)
+        val keyboard = context.column()
+        keyboard.minimumWidth = context.dp(680)
+        listOf("`1234567890-=", "qwertyuiop[]\\", "asdfghjkl;'", "zxcvbnm,./").forEach { chars ->
+            val row = LinearLayout(context)
+            chars.forEach { char ->
+                row.addView(context.action(char.toString(), true) { pcKey(TextEncoder.key(char).code) }.apply {
+                    minWidth = context.dp(48); minimumWidth = context.dp(48); setPadding(0, 0, 0, 0)
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+            }
+            keyboard.addView(row)
+        }
+        pc.addView(HorizontalScrollView(context).apply { isFillViewport = true; addView(keyboard) })
+        addKeyRow((1..6).map { "F$it" to it + 57 }, pc)
+        addKeyRow((7..12).map { "F$it" to it + 57 }, pc)
+        addKeyRow(listOf("Home" to 74, "End" to 77, "PgUp" to 75, "PgDn" to 78, "Del" to 76), pc)
+        pc.visibility = android.view.View.GONE; view.addView(pc)
+        configureMode()
+    }
+    private fun addKeyRow(keys: List<Pair<String, Int>>, parent: LinearLayout = view) {
+        val row = LinearLayout(context)
+        keys.forEach { (label, code) ->
+            row.addView(context.action(label, true) { pcKey(code) }.apply {
+                contentDescription = when (code) { 42 -> "Xóa lùi trên máy đích"; 80 -> "Trái"; 81 -> "Xuống"; 82 -> "Lên"; 79 -> "Phải"; else -> label }
+                minWidth = context.dp(48); minimumWidth = context.dp(48)
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        parent.addView(row)
+    }
+    private fun pcKey(code: Int) {
+        remote()?.key(code, modifiers)
+        modifiers = 0; modifierButtons.forEach { it.isChecked = false }
+    }
+    private fun configureMode() {
+        modeHint.text = if (direct) "Chữ US gửi sau khi IME hoàn tất. Telex chờ dấu cách/xuống dòng. Backspace trong ô sửa phần chưa gửi; khi ô trống, xóa trên máy đích."
+            else "Soạn hoặc dán, sửa rồi nhấn Gửi. Không tự gửi. Bản nháp luôn được giữ để khôi phục."
+        send.text = if (direct) "Gửi phần còn lại" else "Gửi đoạn văn"
+    }
+    private fun sendText() {
+        val response = remote()?.text(input.text.toString(), telex.isChecked)
+        result.text = response?.message ?: "Chưa kết nối"
+        field.error = if (response?.queued == true) null else result.text
+        if (direct && response?.queued == true) {
+            preferences.edit().putString("lastQueued", input.text.toString()).apply()
+            clearing = true; input.text.clear(); clearing = false
+        }
+    }
+    private fun flushDirect() {
+        if (!direct || !directArmed || clearing || input.text.isEmpty()) return
+        if (BaseInputConnection.getComposingSpanStart(input.text) >= 0) return
+        if (telex.isChecked && !input.text.last().isWhitespace()) return
+        if (remote()?.transfer?.state == "Đang phát phím") return
+        sendText()
+    }
+    fun showTransfer(transfer: RemoteService.Transfer) {
+        progress.progress = if (transfer.total == 0) 0 else transfer.done * 100 / transfer.total
+        transferLabel.text = "${transfer.state} · ${transfer.done / 2}/${transfer.total / 2} phím (phía gửi)"
+        if (transfer.done == transfer.total) input.post { flushDirect() }
+    }
+    fun setConnected(connected: Boolean) {
+        send.isEnabled = connected
+        if (!connected) { directArmed = false; result.text = "Kết nối thiết bị để gửi. Nội dung đang soạn được giữ lại." }
+    }
+}

@@ -5,6 +5,7 @@ class KeyQueue {
     private val pending = ArrayDeque<KeyStroke>()
     private var needsRelease = false
     val busy get() = needsRelease || pending.isNotEmpty()
+    val remainingReports get() = pending.size * 2 + if (needsRelease) 1 else 0
     fun add(keys: List<KeyStroke>): Boolean {
         if (pending.size + keys.size > 16000) return false
         pending.addAll(keys)
