@@ -80,6 +80,7 @@ class MainActivity : AppCompatActivity() {
         val pointerArea = LinearLayout(this)
         pointerArea.addView(touchpad, LinearLayout.LayoutParams(0, -1, 1f))
         wheel = ScrollWheel(this) { remote?.scroll(it) }
+        wheel.sensitivity = touchpad.sensitivity
         pointerArea.addView(wheel, LinearLayout.LayoutParams(dp(72), -1).apply { leftMargin = dp(8) })
         mouse.addView(pointerArea, LinearLayout.LayoutParams(-1, 0, 1f))
         val clicks = LinearLayout(this)
@@ -87,7 +88,7 @@ class MainActivity : AppCompatActivity() {
         clicks.addView(action("Click phải", true) { remote?.click(true) }, LinearLayout.LayoutParams(0, -2, 1f))
         mouse.addView(clicks)
         drag = com.google.android.material.materialswitch.MaterialSwitch(this).apply {
-            text = "Giữ chuột để kéo"; setOnCheckedChangeListener { _, checked -> remote?.hold(checked) }
+            text = "Giữ chuột để kéo"; setOnCheckedChangeListener { _, checked -> remote?.hold(checked); touchpad.doubleTapDrag = !checked }
         }
         mouse.addView(drag)
         val scroll = LinearLayout(this)
@@ -174,7 +175,8 @@ class MainActivity : AppCompatActivity() {
             valueFrom = 0.25f; valueTo = 2f; stepSize = 0.25f; value = touchpad.sensitivity
             contentDescription = "Độ nhạy touchpad"
             addOnChangeListener { _, value, _ ->
-                touchpad.sensitivity = value; sensitivity.text = "Độ nhạy: $value×"
+                touchpad.sensitivity = value; wheel.sensitivity = value
+                sensitivity.text = "Độ nhạy: $value×"
                 getSharedPreferences("ui", MODE_PRIVATE).edit().putFloat("sensitivity", value).apply()
             }
         })

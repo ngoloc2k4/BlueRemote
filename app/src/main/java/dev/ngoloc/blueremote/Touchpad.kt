@@ -6,12 +6,15 @@ import kotlin.math.*
 
 class Touchpad(context: Context, private val remote: () -> RemoteInput?) : View(context) {
     var sensitivity = 1f
+    /** Off while the manual "hold to drag" switch owns the button, so the two never fight. */
+    var doubleTapDrag = true
     private var x = 0f
     private var y = 0f
     private var travel = 0f
     private var multiTouch = false
     private var started = 0L
     private val scrollGesture = ScrollGesture()
+    private val tapDrag = TapDrag(slopPx = 48f * resources.displayMetrics.density)
     private var reversed = false
     private var remainderX = 0f
     private var remainderY = 0f
@@ -19,7 +22,7 @@ class Touchpad(context: Context, private val remote: () -> RemoteInput?) : View(
         val color = android.util.TypedValue()
         context.theme.resolveAttribute(com.google.android.material.R.attr.colorSurfaceContainer, color, true)
         setBackgroundColor(color.data)
-        contentDescription = "Touchpad: chạm để click, hai ngón để cuộn"
+        contentDescription = "Touchpad: chạm để click, chạm hai lần rồi vuốt để kéo, hai ngón để cuộn"
     }
 
     /** Vertical centroid of the active pointers, optionally ignoring the one leaving the gesture. */
@@ -39,15 +42,26 @@ class Touchpad(context: Context, private val remote: () -> RemoteInput?) : View(
         y = centerY(event, skip)
     }
 
+    /** Ends any drag this view started; a manual hold from the settings switch is left alone. */
+    private fun endDrag() {
+        if (!tapDrag.dragging) return
+        tapDrag.reset()
+        remote()?.hold(false)
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!isEnabled) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 x = event.x; y = event.y; travel = 0f; multiTouch = false
                 started = event.eventTime; scrollGesture.reset(); remainderX = 0f; remainderY = 0f
+                // A second tap inside the window keeps the left button down for this whole gesture.
+                if (doubleTapDrag && tapDrag.down(event.eventTime, event.x, event.y)) remote()?.hold(true)
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 multiTouch = true
+                // A multi-finger gesture never drags.
+                endDrag()
                 rebase(event)
                 scrollGesture.reset()
                 // Read once per gesture: one gesture never mixes directions.
@@ -64,7 +78,7 @@ class Touchpad(context: Context, private val remote: () -> RemoteInput?) : View(
                 val dx = event.x - x; val dy = currentY - y
                 travel += abs(dx) + abs(dy)
                 if (event.pointerCount > 1) {
-                    val steps = scrollGesture.move(dy / resources.displayMetrics.density, reversed)
+                    val steps = scrollGesture.move(dy / resources.displayMetrics.density, reversed, sensitivity)
                     if (steps != 0) remote()?.scroll(steps)
                 } else if (!multiTouch) {
                         val scale = sensitivity / resources.displayMetrics.density
@@ -74,8 +88,18 @@ class Touchpad(context: Context, private val remote: () -> RemoteInput?) : View(
                 }
                 x = event.x; y = currentY
             }
-            MotionEvent.ACTION_UP -> if (!multiTouch && travel < ViewConfiguration.get(context).scaledTouchSlop && event.eventTime - started < 300) performClick()
-            MotionEvent.ACTION_CANCEL -> remote()?.release()
+            MotionEvent.ACTION_UP -> {
+                if (multiTouch) tapDrag.reset()
+                else {
+                    val isTap = travel < ViewConfiguration.get(context).scaledTouchSlop &&
+                        event.eventTime - started < 300
+                    val wasDragging = tapDrag.dragging
+                    tapDrag.up(isTap, event.eventTime, event.x, event.y)
+                    // A drag drops the held button here; only a plain single tap clicks.
+                    if (wasDragging) remote()?.hold(false) else if (isTap) performClick()
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> { endDrag(); remote()?.release() }
         }
         return true
     }

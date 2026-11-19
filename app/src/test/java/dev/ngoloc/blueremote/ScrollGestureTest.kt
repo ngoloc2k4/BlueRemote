@@ -29,4 +29,14 @@ class ScrollGestureTest {
         assertEquals(-1, natural.move(16f, false))
         assertEquals(1, reversed.move(16f, true))
     }
+    @Test fun sensitivityScalesWheelTravel() {
+        assertEquals(-2, ScrollGesture().move(16f, false, 2f))
+        val slow = ScrollGesture()
+        repeat(3) { assertEquals(0, slow.move(16f, false, 0.25f)) }
+        assertEquals(-1, slow.move(16f, false, 0.25f))
+    }
+    @Test fun zeroSensitivityNeverScrolls() {
+        val gesture = ScrollGesture()
+        repeat(10) { assertEquals(0, gesture.move(64f, false, 0f)) }
+    }
 }

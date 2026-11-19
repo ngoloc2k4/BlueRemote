@@ -174,7 +174,7 @@ class RemoteService : Service(), RemoteInput {
         send(HidReports.ID_MOUSE, HidReports.mouse(mask))
     }
     override fun scroll(amount: Int) { if (host != null && profile != HidReports.Profile.KEYBOARD) pendingWheel = (pendingWheel + amount).coerceIn(-127, 127) }
-    fun hold(down: Boolean) {
+    override fun hold(down: Boolean) {
         if (profile == HidReports.Profile.KEYBOARD) return
         buttons = if (down && host != null) 1 else 0; sendPointer(buttons)
     }

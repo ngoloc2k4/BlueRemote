@@ -6,6 +6,7 @@ import androidx.appcompat.widget.AppCompatTextView
 
 /** Drag-only scroll strip: a drag scrolls, a tap is a no-op click. */
 class ScrollWheel(context: Context, private val scroll: (Int) -> Unit) : AppCompatTextView(context) {
+    var sensitivity = 1f
     private val gesture = ScrollGesture()
     private var lastY = 0f
     private var reversed = false
@@ -29,7 +30,7 @@ class ScrollWheel(context: Context, private val scroll: (Int) -> Unit) : AppComp
                 parent.requestDisallowInterceptTouchEvent(true)
             }
             MotionEvent.ACTION_MOVE -> {
-                val steps = gesture.move((event.y - lastY) / resources.displayMetrics.density, reversed)
+                val steps = gesture.move((event.y - lastY) / resources.displayMetrics.density, reversed, sensitivity)
                 if (steps != 0) scroll(steps)
                 lastY = event.y
             }
