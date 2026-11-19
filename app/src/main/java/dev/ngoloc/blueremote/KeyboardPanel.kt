@@ -17,6 +17,8 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
     private val preferences = context.getSharedPreferences("keyboard", Context.MODE_PRIVATE)
     private var direct = false
     private var pcMode = false
+    private val savedMode = preferences.getString("mode", "compose")
+    private var pcExpanded = false
     private val textControls = mutableListOf<android.view.View>()
     private var expandButton: MaterialButton? = null
     private var clearing = false
@@ -42,12 +44,14 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
         listOf("Soạn & gửi", "Gõ trực tiếp", "PC keyboard").forEachIndexed { index, title ->
             val button = context.action(title, true) {}.apply { id = android.view.View.generateViewId() }
             modes.addView(button, LinearLayout.LayoutParams(0, -2, 1f))
-            if (index == 0) modes.check(button.id)
+            if (index == if (savedMode == "pc") 2 else 0) modes.check(button.id)
             button.setOnClickListener {
                 remote()?.release()
                 directArmed = false
                 direct = index == 1
                 pcMode = index == 2
+                if (!pcMode) pcExpanded = false
+                preferences.edit().putString("mode", if (pcMode) "pc" else "compose").apply()
                 clearing = true
                 input.setText(preferences.getString(if (direct) "direct" else "draft", ""))
                 clearing = false
@@ -67,9 +71,10 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
         field.addView(input)
         view.addView(field)
         view.addView(telex)
-        view.addView(context.label("Máy đích: layout US, Caps Lock tắt. Telex cần bộ gõ hỗ trợ bàn phím vật lý; emoji chưa hỗ trợ."))
+        val targetHint = context.label("Máy đích: layout US, Caps Lock tắt. Telex cần bộ gõ hỗ trợ bàn phím vật lý; emoji chưa hỗ trợ.")
+        view.addView(targetHint)
         view.addView(send)
-        view.addView(context.action("Khôi phục phần gõ trực tiếp vừa xếp hàng", true) {
+        val restore = context.action("Khôi phục phần gõ trực tiếp vừa xếp hàng", true) {
             if (input.text.isNotEmpty()) result.text = "Ô nhập đang có nội dung. Sao chép/cất nội dung trước khi khôi phục."
             else {
                 directArmed = false
@@ -78,8 +83,10 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
                 clearing = false
                 result.text = "Đã khôi phục để chỉnh sửa. Máy đích có thể đã nhận một phần; kiểm tra trước khi gửi lại."
             }
-        })
-        textControls.addAll((2 until view.childCount).map(view::getChildAt))
+        }
+        view.addView(restore)
+        // Explicit list: only the text-editing controls hide in PC mode.
+        textControls.addAll(listOf(field, telex, targetHint, send, restore, result))
         view.addView(result)
         view.addView(progress)
         view.addView(transferLabel)
@@ -110,7 +117,10 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
         }
         view.addView(modifiersRow)
         view.addView(context.label("Ctrl/Shift/Alt/Win áp dụng một lần cho phím PC tiếp theo."))
-        val expanded = context.action("Hiện bàn phím PC đầy đủ", true) { pc.visibility = if (pc.visibility == android.view.View.VISIBLE) android.view.View.GONE else android.view.View.VISIBLE }
+        val expanded = context.action("Hiện bàn phím PC đầy đủ", true) {
+            pcExpanded = !pcExpanded
+            configureMode()
+        }
         expandButton = expanded
         view.addView(expanded)
         val keyboard = context.column()
@@ -129,6 +139,7 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
         addKeyRow((7..12).map { "F$it" to it + 57 }, pc)
         addKeyRow(listOf("Home" to 74, "End" to 77, "PgUp" to 75, "PgDn" to 78, "Del" to 76), pc)
         pc.visibility = android.view.View.GONE; view.addView(pc)
+        pcMode = savedMode == "pc"
         configureMode()
     }
     private fun addKeyRow(keys: List<Pair<String, Int>>, parent: LinearLayout = view) {
@@ -149,8 +160,10 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
         textControls.forEach { it.visibility = if (pcMode) android.view.View.GONE else android.view.View.VISIBLE }
         // Keep the mode explanation visible while hiding the text editor in PC mode.
         modeHint.visibility = android.view.View.VISIBLE
-        pc.visibility = if (pcMode) android.view.View.VISIBLE else android.view.View.GONE
+        pc.visibility = if (pcMode || pcExpanded) android.view.View.VISIBLE else android.view.View.GONE
+        // PC mode already shows the full keyboard, so the expand toggle only applies to the text modes.
         expandButton?.visibility = if (pcMode) android.view.View.GONE else android.view.View.VISIBLE
+        expandButton?.text = if (pcExpanded) "Ẩn bàn phím PC đầy đủ" else "Hiện bàn phím PC đầy đủ"
         modeHint.text = if (direct) "Chữ US gửi sau khi IME hoàn tất. Telex chờ dấu cách/xuống dòng. Backspace trong ô sửa phần chưa gửi; khi ô trống, xóa trên máy đích."
             else if (pcMode) "Phím PC gửi trực tiếp đến máy đích. Ctrl/Shift/Alt/Win dùng cho phím tiếp theo."
             else "Soạn hoặc dán, sửa rồi nhấn Gửi. Không tự gửi. Bản nháp luôn được giữ để khôi phục."

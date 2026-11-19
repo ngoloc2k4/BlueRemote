@@ -18,4 +18,15 @@ class ScrollGestureTest {
         gesture.reset()
         assertEquals(0, gesture.move(1f, false))
     }
+    @Test fun partialDetentsCarryOverUntilComplete() {
+        val gesture = ScrollGesture()
+        assertEquals(0, gesture.move(-8f, false))
+        assertEquals(1, gesture.move(-8f, false))
+    }
+    @Test fun reversedDragScrollsOppositeToNaturalDirection() {
+        val natural = ScrollGesture()
+        val reversed = ScrollGesture()
+        assertEquals(-1, natural.move(16f, false))
+        assertEquals(1, reversed.move(16f, true))
+    }
 }

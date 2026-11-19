@@ -29,7 +29,7 @@ class RemoteUiTest {
         try {
             val activity = controller.get()
             val preferences = activity.getSharedPreferences("keyboard", 0)
-            preferences.edit().putString("draft", "Tiếng Việt\nhello").commit()
+            preferences.edit().putString("draft", "Tiếng Việt\nhello").putString("mode", "compose").commit()
             val panel = KeyboardPanel(activity) { null }
             val field = (0 until panel.view.childCount).map(panel.view::getChildAt)
                 .filterIsInstance<com.google.android.material.textfield.TextInputLayout>().single()
@@ -38,11 +38,26 @@ class RemoteUiTest {
             assertEquals("Bản nháp mới", preferences.getString("draft", null))
             val modes = (0 until panel.view.childCount).map(panel.view::getChildAt)
                 .filterIsInstance<com.google.android.material.button.MaterialButtonToggleGroup>().single()
-            modes.getChildAt(2).performClick()
+            fun modeButton(title: String) = (0 until modes.childCount).map(modes::getChildAt)
+                .filterIsInstance<com.google.android.material.button.MaterialButton>()
+                .single { it.text == title }
+            modeButton("PC keyboard").performClick()
             assertEquals(android.view.View.GONE, field.visibility)
-            modes.getChildAt(0).performClick()
+            assertEquals("pc", preferences.getString("mode", null))
+            modeButton("Soạn & gửi").performClick()
             assertEquals(android.view.View.VISIBLE, field.visibility)
             assertEquals("Bản nháp mới", field.editText!!.text.toString())
+        } finally { controller.pause().stop().destroy() }
+    }
+    @Test fun pcModeIsRestoredWhenPanelIsRecreated() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            activity.getSharedPreferences("keyboard", 0).edit().putString("mode", "pc").commit()
+            val panel = KeyboardPanel(activity) { null }
+            val field = (0 until panel.view.childCount).map(panel.view::getChildAt)
+                .filterIsInstance<com.google.android.material.textfield.TextInputLayout>().single()
+            assertEquals(android.view.View.GONE, field.visibility)
         } finally { controller.pause().stop().destroy() }
     }
 }
