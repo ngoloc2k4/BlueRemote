@@ -35,12 +35,20 @@ class RemoteService : Service(), RemoteInput {
     private var pendingWheel = 0
     private var clickRelease = false
     private var lastKeyboard = HidReports.keyboard()
+    private var lastConsumer = 0
+    private val consumerRelease = Runnable {
+        lastConsumer = 0
+        send(HidReports.ID_CONSUMER, HidReports.consumer())
+    }
     var keyInterval = 30L
     private var nextKeyAt = 0L
     data class Transfer(val done: Int, val total: Int, val state: String)
     var transfer = Transfer(0, 0, "Chưa gửi"); private set
     var onTransfer: ((Transfer) -> Unit)? = null
     val connected get() = host != null
+    val hostName get() = host?.let { it.name ?: it.address }
+    val pendingName get() = pending?.let { it.name ?: it.address }
+    val isRegistered get() = registered
     fun disconnect() { release(); host?.let { hid?.disconnect(it) } }
     private fun progress(state: String) {
         transfer = transfer.copy(done = transfer.total - keys.remainingReports, state = state)
@@ -101,10 +109,11 @@ class RemoteService : Service(), RemoteInput {
         override fun onGetReport(device: BluetoothDevice, type: Byte, id: Byte, size: Int) {
             debug.write("GET_REPORT type=$type id=$id size=$size")
             if (host != null && device != host) { hid?.reportError(device, BluetoothHidDevice.ERROR_RSP_UNSUPPORTED_REQ); return }
-            val logicalId = (1..2).firstOrNull { HidReports.wireId(profile, it, bootProtocol) == id.toInt() }
+            val logicalId = (1..3).firstOrNull { HidReports.wireId(profile, it, bootProtocol) == id.toInt() }
             if (type == BluetoothHidDevice.REPORT_TYPE_INPUT && logicalId != null) {
                 val report = when (logicalId) {
                     HidReports.ID_KEYBOARD -> lastKeyboard
+                    HidReports.ID_CONSUMER -> HidReports.consumer(lastConsumer)
                     else -> HidReports.mouse(buttons)
                 }
                 val payload = HidReports.payload(logicalId, report, bootProtocol)
@@ -213,6 +222,17 @@ class RemoteService : Service(), RemoteInput {
             transfer = Transfer(0, 2, "Đang phát phím"); onTransfer?.invoke(transfer)
         } else update("Hàng đợi đầy")
     }
+    /** Back/Home/Menu consumer keys; free and unlocked, combined profile only. */
+    fun consumerKey(usage: Int) {
+        if (profile != HidReports.Profile.COMBINED) { update("Back/Home/Menu cần profile Chuột + bàn phím trong Cài đặt"); return }
+        if (host == null) { update("Chưa kết nối"); return }
+        if (bootProtocol) { update("Máy đích đang ở boot protocol; Back/Home/Menu cần report protocol"); return }
+        handler.removeCallbacks(consumerRelease)
+        lastConsumer = usage
+        if (send(HidReports.ID_CONSUMER, HidReports.consumer(usage))) {
+            handler.postDelayed(consumerRelease, 40)
+        } else lastConsumer = 0
+    }
     data class SendResult(val queued: Boolean, val message: String)
     fun text(value: String, telex: Boolean): SendResult {
         if (profile == HidReports.Profile.MOUSE) return SendResult(false, "Profile chỉ chuột không gửi bàn phím")
@@ -230,8 +250,12 @@ class RemoteService : Service(), RemoteInput {
     override fun release() {
         if (keys.busy) progress("Đã dừng — máy đích có thể mới nhận một phần. Bản nháp vẫn được giữ.")
         keys.clear(); lastKeyboard = HidReports.keyboard()
+        handler.removeCallbacks(consumerRelease)
+        val hadConsumer = lastConsumer != 0; lastConsumer = 0
         pendingX = 0; pendingY = 0; pendingWheel = 0; clickRelease = false
-        buttons = 0; sendPointer(0); send(HidReports.ID_KEYBOARD, lastKeyboard); onRelease?.invoke()
+        buttons = 0; sendPointer(0); send(HidReports.ID_KEYBOARD, lastKeyboard)
+        if (hadConsumer) send(HidReports.ID_CONSUMER, HidReports.consumer())
+        onRelease?.invoke()
     }
     override fun onDestroy() {
         destroyed = true

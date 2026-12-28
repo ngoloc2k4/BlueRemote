@@ -8,7 +8,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toInt() ?: 1
-        versionName = "0.9"
+        versionName = "0.10"
     }
     signingConfigs {
         create("dev") {

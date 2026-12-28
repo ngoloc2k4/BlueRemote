@@ -1,7 +1,9 @@
 package dev.ngoloc.blueremote
 
-import android.widget.LinearLayout
-import com.google.android.material.tabs.TabLayout
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.TextView
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -12,15 +14,34 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class RemoteUiTest {
-    @Test fun activityStartsWithoutSessionAndCanOpenKeyboard() {
+    private fun allViews(root: View): List<View> =
+        listOf(root) + if (root is ViewGroup) (0 until root.childCount).flatMap { allViews(root.getChildAt(it)) } else emptyList()
+
+    @Test fun mouseKeyboardScreenMatchesReferenceAndBackIsUnlocked() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         try {
             val activity = controller.get()
             assertFalse(RemoteService.running)
-            val root = activity.findViewById<android.widget.FrameLayout>(android.R.id.content).getChildAt(0) as LinearLayout
-            val tabs = (0 until root.childCount).map(root::getChildAt).filterIsInstance<TabLayout>().single()
-            tabs.getTabAt(1)!!.select()
-            assertEquals(1, tabs.selectedTabPosition)
+            val root = activity.findViewById<android.widget.FrameLayout>(android.R.id.content).getChildAt(0)
+            val views = allViews(root)
+            val texts = views.filterIsInstance<TextView>().map { it.text.toString() }
+            assertTrue(texts.contains("Mouse / Keyboard"))
+            assertTrue(texts.any { it.endsWith("disconnected ▾") })
+            assertTrue(texts.contains("Bluetooth connection failed"))
+            assertTrue(texts.contains("Make sure Bluetooth is enabled on the remote device."))
+            val buttons = views.filterIsInstance<Button>().map { it.text.toString() }
+            assertTrue(buttons.contains("Connect"))
+            assertTrue(buttons.containsAll(listOf("Undo", "Redo", "Copy", "Paste", "←", "→", "Home", "Menu")))
+            // Back is present, plainly labelled and unlocked: no "Unlock Back", no lock state.
+            assertTrue(buttons.contains("Back"))
+            assertFalse(buttons.any { it.contains("Unlock") })
+            val back = views.filterIsInstance<Button>().single { it.text.toString() == "Back" }
+            assertTrue(back.isEnabled)
+            back.performClick() // No session: must not crash or start one.
+            assertFalse(RemoteService.running)
+            // Keyboard icon switches to the existing keyboard panel.
+            val keyboardIcon = views.single { it.contentDescription == "Bàn phím" }
+            keyboardIcon.performClick()
             assertFalse(RemoteService.running)
         } finally { controller.pause().stop().destroy() }
     }

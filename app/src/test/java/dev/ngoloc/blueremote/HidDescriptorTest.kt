@@ -11,6 +11,8 @@ class HidDescriptorTest {
         assertEquals(2, HidReports.wireId(HidReports.Profile.COMBINED, HidReports.ID_MOUSE, true))
         assertNull(HidReports.wireId(HidReports.Profile.MOUSE, HidReports.ID_KEYBOARD, true))
         assertNull(HidReports.wireId(HidReports.Profile.KEYBOARD, HidReports.ID_MOUSE, true))
+        // Consumer keys have no boot-protocol form; boot IDs stay keyboard 1, mouse 2.
+        assertNull(HidReports.wireId(HidReports.Profile.COMBINED, HidReports.ID_CONSUMER, true))
         assertEquals(3, HidReports.payload(HidReports.ID_MOUSE, HidReports.mouse(0), true).size)
         assertEquals(8, HidReports.payload(HidReports.ID_KEYBOARD, HidReports.keyboard(), true).size)
     }
@@ -45,10 +47,20 @@ class HidDescriptorTest {
         assertEquals(0, depth)
         return totals
     }
-    @Test fun combinedHasOnlyMouseAndKeyboardReports() {
-        assertEquals(mapOf(1 to 64, 2 to 32), inputBits(HidReports.descriptor(HidReports.Profile.COMBINED)))
+    @Test fun combinedHasKeyboardMouseAndConsumerReports() {
+        // Keyboard 64 bits, mouse 32 bits, consumer one 16-bit usage.
+        assertEquals(mapOf(1 to 64, 2 to 32, 3 to 16), inputBits(HidReports.descriptor(HidReports.Profile.COMBINED)))
         assertEquals(0xC0.toByte(), HidReports.Profile.COMBINED.subclass)
-        assertNull(HidReports.wireId(HidReports.Profile.COMBINED, 3))
+        assertEquals(3, HidReports.wireId(HidReports.Profile.COMBINED, HidReports.ID_CONSUMER))
+        assertNull(HidReports.wireId(HidReports.Profile.COMBINED, 4))
+    }
+    @Test fun consumerUsagesAreMenuHomeBack() {
+        // HID Usage Tables, consumer page: Menu, AC Home, AC Back.
+        assertEquals(0x0040, HidReports.CONSUMER_MENU)
+        assertEquals(0x0223, HidReports.CONSUMER_HOME)
+        assertEquals(0x0224, HidReports.CONSUMER_BACK)
+        assertArrayEquals(byteArrayOf(0x24, 0x02), HidReports.consumer(HidReports.CONSUMER_BACK))
+        assertArrayEquals(byteArrayOf(0, 0), HidReports.consumer())
     }
     @Test fun standaloneProfilesUseUnnumberedReports() {
         assertEquals(mapOf(0 to 64), inputBits(HidReports.descriptor(HidReports.Profile.KEYBOARD)))
@@ -57,5 +69,8 @@ class HidDescriptorTest {
         assertNull(HidReports.wireId(HidReports.Profile.KEYBOARD, HidReports.ID_MOUSE))
         assertEquals(0, HidReports.wireId(HidReports.Profile.MOUSE, HidReports.ID_MOUSE))
         assertNull(HidReports.wireId(HidReports.Profile.MOUSE, HidReports.ID_KEYBOARD))
+        // Compatibility profiles carry no consumer report; Back/Home/Menu are combined-only.
+        assertNull(HidReports.wireId(HidReports.Profile.KEYBOARD, HidReports.ID_CONSUMER))
+        assertNull(HidReports.wireId(HidReports.Profile.MOUSE, HidReports.ID_CONSUMER))
     }
 }

@@ -20,9 +20,11 @@ class Touchpad(context: Context, private val remote: () -> RemoteInput?) : View(
     private var remainderX = 0f
     private var remainderY = 0f
     init {
-        val color = android.util.TypedValue()
-        context.theme.resolveAttribute(com.google.android.material.R.attr.colorSurfaceContainer, color, true)
-        setBackgroundColor(color.data)
+        // Dark-blue rounded pad matching the reference Mouse/Keyboard screen.
+        background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(0xFF0B4F6E.toInt())
+            cornerRadius = 16f * resources.displayMetrics.density
+        }
         contentDescription = "Touchpad: chạm để click, chạm hai lần rồi vuốt để kéo, chạm hai ngón click phải, vuốt hai ngón cuộn, chạm ba ngón click giữa"
     }
 
