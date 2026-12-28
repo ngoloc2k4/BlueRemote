@@ -2,6 +2,7 @@ name: Android APK
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 permissions:
   contents: write
@@ -37,14 +38,16 @@ jobs:
           name: BlueRemote-dev-${{ github.run_number }}
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
-      - name: Publish verified release and remove older releases
+      # Releases are published only from main; a pull request run must never publish or delete releases.
+      - name: Publish verified release and prune older releases
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/BlueRemote.apk"
-          printf 'Build #%s · commit `%s`\n\nAPK ký dev cố định. Test và lint đã qua trên GitHub Actions.\n\nLần đầu nâng từ 0.1: quên ghép đôi Bluetooth trên cả hai máy rồi ghép lại.\n' "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" > "$RUNNER_TEMP/release.md"
+          printf 'Build #%s · commit `%s`\n\nAPK ký dev cố định. Test và lint đã qua trên GitHub Actions.\n\nBản 0.9 không đổi HID descriptor: cài đè bản cũ, không cần quên ghép đôi.\n' "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" > "$RUNNER_TEMP/release.md"
           release_tag="build-$GITHUB_RUN_NUMBER"
           if ! gh release view "$release_tag" >/dev/null 2>&1; then
             gh release create "$release_tag" --draft --target "$GITHUB_SHA" --title "BlueRemote · build $GITHUB_RUN_NUMBER" --notes-file "$RUNNER_TEMP/release.md"
@@ -57,8 +60,10 @@ jobs:
           gh api -H 'Accept: application/octet-stream' "$asset_url" > "$RUNNER_TEMP/verified.apk"
           cmp "$RUNNER_TEMP/BlueRemote.apk" "$RUNNER_TEMP/verified.apk"
           gh release edit "$release_tag" --draft=false --latest
-          # Delete previous releases only after the verified new release is public to repo readers.
-          gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.draft == false) | [.id, .tag_name] | @tsv' |
+          # Keep the three newest published releases as rollback builds; prune the rest
+          # only after the verified new release is public to repo readers.
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" |
+            jq -s -r 'add | map(select(.draft == false)) | sort_by(.id) | reverse | .[3:][] | [.id, .tag_name] | @tsv' |
             while IFS=$'\t' read -r release_id old_tag; do
               if [ "$old_tag" != "$release_tag" ]; then
                 gh api --method DELETE "repos/$GH_REPO/releases/$release_id"

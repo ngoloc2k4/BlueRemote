@@ -1,5 +1,6 @@
 package dev.ngoloc.blueremote
 
+import android.content.ClipboardManager
 import android.content.Context
 import android.text.Editable
 import android.text.InputType
@@ -74,6 +75,8 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
         val targetHint = context.label("Máy đích: layout US, Caps Lock tắt. Telex cần bộ gõ hỗ trợ bàn phím vật lý; emoji chưa hỗ trợ.")
         view.addView(targetHint)
         view.addView(send)
+        val clipboard = context.action("Gửi clipboard sang máy đích", true) { sendClipboard() }
+        view.addView(clipboard)
         val restore = context.action("Khôi phục phần gõ trực tiếp vừa xếp hàng", true) {
             if (input.text.isNotEmpty()) result.text = "Ô nhập đang có nội dung. Sao chép/cất nội dung trước khi khôi phục."
             else {
@@ -86,7 +89,7 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
         }
         view.addView(restore)
         // Explicit list: only the text-editing controls hide in PC mode.
-        textControls.addAll(listOf(field, telex, targetHint, send, restore, result))
+        textControls.addAll(listOf(field, telex, targetHint, send, clipboard, restore, result))
         view.addView(result)
         view.addView(progress)
         view.addView(transferLabel)
@@ -177,6 +180,20 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
             preferences.edit().putString("lastQueued", input.text.toString()).apply()
             clearing = true; input.text.clear(); clearing = false
         }
+    }
+    private fun sendClipboard() {
+        val manager = context.getSystemService(ClipboardManager::class.java)
+        val clip = manager?.primaryClip?.takeIf { it.itemCount > 0 }
+            ?.getItemAt(0)?.coerceToText(context)?.toString()
+        if (clip.isNullOrEmpty()) {
+            result.text = "Clipboard đang trống. Sao chép nội dung trước rồi bấm Gửi clipboard."
+            field.error = null
+            return
+        }
+        val response = remote()?.text(clip, telex.isChecked)
+        result.text = if (response == null) "Chưa kết nối — kết nối thiết bị trước khi gửi clipboard."
+            else "Clipboard: ${response.message}"
+        field.error = if (response?.queued == true) null else result.text
     }
     private fun flushDirect() {
         if (!direct || !directArmed || clearing || input.text.isEmpty()) return

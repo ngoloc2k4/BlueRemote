@@ -23,6 +23,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var touchpad: Touchpad
     private lateinit var keyboard: KeyboardPanel
     private lateinit var connectButton: com.google.android.material.button.MaterialButton
+    private lateinit var stopButton: com.google.android.material.button.MaterialButton
+    private lateinit var restartButton: com.google.android.material.button.MaterialButton
     private lateinit var controls: LinearLayout
     private lateinit var wheel: ScrollWheel
     private val debug by lazy { DebugLog(this) }
@@ -61,11 +63,20 @@ class MainActivity : AppCompatActivity() {
             status.text = "Android 8 chưa có API Bluetooth HID Device. Cần Android 9+ trên điện thoại làm remote."
             return
         }
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         connectButton = action("Kết nối thiết bị") {
             if (remote?.connected == true) remote?.disconnect()
             else if (remote == null) startSession() else chooseHost()
         }
         layout.addView(connectButton)
+        // Session recovery stays on the main screen; a failed session must never
+        // trap the user into hunting for the stop control inside Settings.
+        val sessionRow = LinearLayout(this)
+        stopButton = action("Dừng phiên", true) { stopSession() }
+        restartButton = action("Khởi động lại phiên", true) { restartSession() }
+        sessionRow.addView(stopButton, LinearLayout.LayoutParams(0, -2, 1f))
+        sessionRow.addView(restartButton, LinearLayout.LayoutParams(0, -2, 1f))
+        layout.addView(sessionRow)
         val tabs = TabLayout(this).apply {
             addTab(newTab().setText("Touchpad")); addTab(newTab().setText("Bàn phím"))
         }
@@ -74,7 +85,7 @@ class MainActivity : AppCompatActivity() {
         layout.addView(controls, LinearLayout.LayoutParams(-1, 0, 1f))
         val mouse = column()
         controls.addView(mouse, LinearLayout.LayoutParams(-1, -1))
-        mouse.addView(label("Một ngón di chuyển • Chạm để click • Hai ngón cuộn"))
+        mouse.addView(label("Một ngón di chuyển • Chạm click trái • Chạm hai ngón click phải, vuốt hai ngón cuộn • Chạm ba ngón click giữa"))
         touchpad = Touchpad(this) { remote }
         touchpad.sensitivity = getSharedPreferences("ui", MODE_PRIVATE).getFloat("sensitivity", 1f)
         val pointerArea = LinearLayout(this)
@@ -84,8 +95,9 @@ class MainActivity : AppCompatActivity() {
         pointerArea.addView(wheel, LinearLayout.LayoutParams(dp(72), -1).apply { leftMargin = dp(8) })
         mouse.addView(pointerArea, LinearLayout.LayoutParams(-1, 0, 1f))
         val clicks = LinearLayout(this)
-        clicks.addView(action("Click trái", true) { remote?.click() }, LinearLayout.LayoutParams(0, -2, 1f))
-        clicks.addView(action("Click phải", true) { remote?.click(true) }, LinearLayout.LayoutParams(0, -2, 1f))
+        clicks.addView(action("Click trái", true) { remote?.click(1) }, LinearLayout.LayoutParams(0, -2, 1f))
+        clicks.addView(action("Click giữa", true) { remote?.click(4) }, LinearLayout.LayoutParams(0, -2, 1f))
+        clicks.addView(action("Click phải", true) { remote?.click(2) }, LinearLayout.LayoutParams(0, -2, 1f))
         mouse.addView(clicks)
         drag = com.google.android.material.materialswitch.MaterialSwitch(this).apply {
             text = "Giữ chuột để kéo"; setOnCheckedChangeListener { _, checked -> remote?.hold(checked); touchpad.doubleTapDrag = !checked }
@@ -131,6 +143,8 @@ class MainActivity : AppCompatActivity() {
         status.text = message
         val connected = remote?.connected == true
         connectButton.text = if (connected) "Ngắt kết nối" else if (remote == null) "Kết nối thiết bị" else "Chọn thiết bị"
+        val hasSession = remote != null || bound || RemoteService.running
+        stopButton.isEnabled = hasSession; restartButton.isEnabled = hasSession
         touchpad.isEnabled = connected; drag.isEnabled = connected; wheel.isEnabled = connected
         keyboard.setConnected(connected)
     }
@@ -142,7 +156,7 @@ class MainActivity : AppCompatActivity() {
         }
         val adapter = getSystemService(BluetoothManager::class.java).adapter
         if (adapter == null) { status.text = "Không có Bluetooth"; return }
-        if (!adapter.isEnabled) { startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)); return }
+        if (!adapter.isEnabled) { startActivityForResult(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), 3); return }
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
         }
@@ -150,6 +164,21 @@ class MainActivity : AppCompatActivity() {
         val intent = Intent(this, RemoteService::class.java)
         startForegroundService(intent); bound = bindService(intent, connection, Context.BIND_AUTO_CREATE)
         status.text = "Đang chuẩn bị Bluetooth… Sau đó chọn thiết bị hoặc ghép đôi mới."
+    }
+    override fun onRequestPermissionsResult(request: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(request, permissions, results)
+        if (request != 1) return
+        if (hasPermissions()) startSession()
+        else status.text = "Chưa cấp quyền Bluetooth. Bấm Kết nối thiết bị để cấp quyền rồi thử lại."
+    }
+    private fun restartSession(attempt: Int = 0) {
+        if (attempt > 0 && (isFinishing || isDestroyed)) return
+        if (attempt == 0) stopSession()
+        when {
+            !RemoteService.running -> startSession()
+            attempt < 20 -> layout.postDelayed({ restartSession(attempt + 1) }, 100)
+            else -> status.text = "Phiên cũ chưa dừng hẳn. Bấm Kết nối thiết bị để bắt đầu lại."
+        }
     }
     private fun discoverable() {
         if (!hasPermissions()) { startSession(); return }
@@ -164,25 +193,32 @@ class MainActivity : AppCompatActivity() {
     }
     private fun settings() {
         val panel = column().apply { setPadding(dp(24), dp(16), dp(24), dp(16)) }
+        val info = packageManager.getPackageInfo(packageName, 0)
+        val build = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
+        panel.addView(label("BlueRemote ${info.versionName} (build $build)"))
         panel.addView(com.google.android.material.materialswitch.MaterialSwitch(this).apply {
             text = "Đảo chiều cuộn (con lăn và hai ngón)"
             isChecked = getSharedPreferences("ui", MODE_PRIVATE).getBoolean("reverseScroll", false)
             setOnCheckedChangeListener { _, enabled -> getSharedPreferences("ui", MODE_PRIVATE).edit().putBoolean("reverseScroll", enabled).apply() }
         })
-        val sensitivity = label("Độ nhạy: ${touchpad.sensitivity}×")
+        val sensitivity = label("Độ nhạy chuột & cuộn: ${touchpad.sensitivity}×")
         panel.addView(sensitivity)
         panel.addView(com.google.android.material.slider.Slider(this).apply {
             valueFrom = 0.25f; valueTo = 2f; stepSize = 0.25f; value = touchpad.sensitivity
-            contentDescription = "Độ nhạy touchpad"
+            contentDescription = "Độ nhạy chuột và cuộn"
             addOnChangeListener { _, value, _ ->
                 touchpad.sensitivity = value; wheel.sensitivity = value
-                sensitivity.text = "Độ nhạy: $value×"
+                sensitivity.text = "Độ nhạy chuột & cuộn: $value×"
                 getSharedPreferences("ui", MODE_PRIVATE).edit().putFloat("sensitivity", value).apply()
             }
         })
         panel.addView(com.google.android.material.materialswitch.MaterialSwitch(this).apply {
-            text = "Gửi chậm (60 ms/report)"; isChecked = remote?.keyInterval == 60L
-            setOnCheckedChangeListener { _, enabled -> remote?.keyInterval = if (enabled) 60 else 30 }
+            text = "Gửi chậm (60 ms/report)"
+            isChecked = getSharedPreferences("ui", MODE_PRIVATE).getBoolean("slowSend", false)
+            setOnCheckedChangeListener { _, enabled ->
+                getSharedPreferences("ui", MODE_PRIVATE).edit().putBoolean("slowSend", enabled).apply()
+                remote?.keyInterval = if (enabled) 60 else 30
+            }
         })
         panel.addView(Switch(this).apply {
             text = "Bật ghi log debug"; isChecked = debug.enabled
@@ -196,7 +232,7 @@ class MainActivity : AppCompatActivity() {
                     .setItems(profiles.map { it.label }.toTypedArray()) { _, index ->
                         stopSession()
                         getSharedPreferences("debug", MODE_PRIVATE).edit().putString("profile", profiles[index].name).apply()
-                        status.text = "Đã chọn ${profiles[index].label}. Quên ghép đôi cả hai máy, Bật phiên rồi ghép lại."
+                        status.text = "Đã chọn ${profiles[index].label}. Quên ghép đôi cả hai máy, bấm Kết nối thiết bị rồi ghép lại."
                     }.show()
             }
         })
@@ -215,6 +251,11 @@ class MainActivity : AppCompatActivity() {
     }
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
         super.onActivityResult(request, result, data)
+        if (request == 3) {
+            val adapter = getSystemService(BluetoothManager::class.java).adapter
+            if (adapter?.isEnabled == true) startSession()
+            else status.text = "Bluetooth chưa bật. Bấm Kết nối thiết bị để bật Bluetooth rồi thử lại."
+        }
         if (request == 40 && result == RESULT_OK) data?.data?.let { uri ->
             try {
                 contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
