@@ -270,7 +270,7 @@ class MainActivity : AppCompatActivity() {
     private fun mainMenu() {
         if (Build.VERSION.SDK_INT < 28) return
         val panel = column().apply { setPadding(dp(24), dp(16), dp(24), dp(16)) }
-        lateinit var dialog: AlertDialog
+        lateinit var dialog: androidx.appcompat.app.AlertDialog
         fun item(text: String, run: () -> Unit) {
             panel.addView(action(text, true) { dialog.dismiss(); run() })
         }
