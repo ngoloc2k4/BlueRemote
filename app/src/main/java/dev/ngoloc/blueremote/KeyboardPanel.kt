@@ -37,7 +37,7 @@ class KeyboardPanel(
     private val input = ComposingEditText(context)
     private val field = TextInputLayout(context)
     private val telex = MaterialSwitch(context).apply {
-        text = "Tiếng Việt qua Telex"; setTextColor(palette.text); isChecked = preferences.getBoolean("telex", false)
+        text = "Tiếng Việt qua Telex (chỉ gửi cả cụm)"; setTextColor(palette.text); isChecked = preferences.getBoolean("telex", false)
         setOnCheckedChangeListener { _, enabled -> preferences.edit().putBoolean("telex", enabled).apply() }
     }
     private val modeHint = context.label("", color = palette.muted)
@@ -194,13 +194,13 @@ class KeyboardPanel(
         // PC mode already shows the full keyboard, so the expand toggle only applies to the text modes.
         expandButton?.visibility = if (pcMode) android.view.View.GONE else android.view.View.VISIBLE
         expandButton?.text = if (pcExpanded) "Ẩn bàn phím PC đầy đủ" else "Hiện bàn phím PC đầy đủ"
-        modeHint.text = if (direct) "Chữ US gửi sau khi IME hoàn tất. Telex chờ dấu cách/xuống dòng. Backspace trong ô sửa phần chưa gửi; khi ô trống, xóa trên máy đích."
+        modeHint.text = if (direct) "Gõ trực tiếp như bàn phím Bluetooth thường: phím gửi ngay nguyên văn, bộ gõ trên máy đích tự xử lý (Telex…). Backspace khi ô trống xóa trên máy đích."
             else if (pcMode) "Phím PC gửi trực tiếp đến máy đích. Ctrl/Shift/Alt/Win dùng cho phím tiếp theo."
             else "Soạn hoặc dán, sửa rồi nhấn Gửi. Không tự gửi. Bản nháp luôn được giữ để khôi phục."
         send.text = if (direct) "Gửi phần còn lại" else "Gửi đoạn văn"
     }
     private fun sendText() {
-        val response = remote()?.text(input.text.toString(), telex.isChecked)
+        val response = remote()?.text(input.text.toString(), telex = !direct && telex.isChecked)
         result.text = response?.message ?: "Chưa kết nối"
         field.error = if (response?.queued == true) null else result.text
         if (direct && response?.queued == true) {
@@ -217,7 +217,7 @@ class KeyboardPanel(
             field.error = null
             return
         }
-        val response = remote()?.text(clip, telex.isChecked)
+        val response = remote()?.text(clip, telex = !direct && telex.isChecked)
         result.text = if (response == null) "Chưa kết nối — kết nối thiết bị trước khi gửi clipboard."
             else "Clipboard: ${response.message}"
         field.error = if (response?.queued == true) null else result.text
@@ -225,7 +225,6 @@ class KeyboardPanel(
     private fun flushDirect() {
         if (!direct || !directArmed || clearing || input.text.isEmpty()) return
         if (BaseInputConnection.getComposingSpanStart(input.text) >= 0) return
-        if (telex.isChecked && !input.text.last().isWhitespace()) return
         if (remote()?.transfer?.state == "Đang phát phím") return
         sendText()
     }

@@ -20,18 +20,10 @@ object DirectDiff {
     }
 
     /**
-     * How much of [current] may go out now. With Telex the host-side IME
-     * composes a whole word, so only text up to the last whitespace is
-     * final; the trailing word waits for its delimiter.
+     * How much of [current] may go out now: all of it. Direct mode is a
+     * plain Bluetooth keyboard — every keystroke goes raw and the host's
+     * own input engine (Telex or otherwise) does any composing. Only the
+     * Compose/send-whole-chunk mode converts text before sending.
      */
-    fun flushable(current: String, telex: Boolean): String {
-        if (!telex) return current
-        val cut = current.lastIndexOfFirstWhitespace()
-        return if (cut < 0) "" else current.substring(0, cut + 1)
-    }
-
-    private fun String.lastIndexOfFirstWhitespace(): Int {
-        for (index in length - 1 downTo 0) if (this[index].isWhitespace()) return index
-        return -1
-    }
+    fun flushable(current: String): String = current
 }
