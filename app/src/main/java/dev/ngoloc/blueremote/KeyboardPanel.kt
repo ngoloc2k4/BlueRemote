@@ -2,6 +2,8 @@ package dev.ngoloc.blueremote
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -30,7 +32,7 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
     private val input = ComposingEditText(context)
     private val field = TextInputLayout(context)
     private val telex = MaterialSwitch(context).apply {
-        text = "Tiếng Việt qua Telex"; isChecked = preferences.getBoolean("telex", false)
+        text = "Tiếng Việt qua Telex"; setTextColor(0xFF1B1B1B.toInt()); isChecked = preferences.getBoolean("telex", false)
         setOnCheckedChangeListener { _, enabled -> preferences.edit().putBoolean("telex", enabled).apply() }
     }
     private val modeHint = context.label("")
@@ -43,7 +45,15 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
         view.addView(context.label("Bàn phím", 22f))
         val modes = MaterialButtonToggleGroup(context).apply { isSingleSelection = true; isSelectionRequired = true }
         listOf("Soạn & gửi", "Gõ trực tiếp", "PC keyboard").forEachIndexed { index, title ->
-            val button = context.action(title, true) {}.apply { id = android.view.View.generateViewId() }
+            val button = context.action(title, true) {}.apply {
+                id = android.view.View.generateViewId()
+                backgroundTintList = ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                    intArrayOf(0xFF245E91.toInt(), Color.WHITE))
+                setTextColor(ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                    intArrayOf(Color.WHITE, 0xFF245E91.toInt())))
+            }
             modes.addView(button, LinearLayout.LayoutParams(0, -2, 1f))
             if (index == if (savedMode == "pc") 2 else 0) modes.check(button.id)
             button.setOnClickListener {
@@ -67,7 +77,7 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
         view.addView(modeHint)
         field.hint = "Nội dung gửi đến máy đích"
         input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-        input.minLines = 2; input.maxLines = 5
+        input.minLines = 2; input.maxLines = 5; input.setTextColor(0xFF1B1B1B.toInt()); input.setHintTextColor(0xFF64748B.toInt())
         input.setText(preferences.getString("draft", ""))
         field.addView(input)
         view.addView(field)
@@ -110,13 +120,19 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
         addKeyRow(listOf("←" to 80, "↑" to 82, "↓" to 81, "→" to 79, "Space" to 44))
         val modifiersRow = LinearLayout(context)
         listOf("Ctrl" to 1, "Shift" to 2, "Alt" to 4, "Win" to 8).forEach { (name, bit) ->
-            val button = context.action(name, true) {}.apply {
+            val button = keyButton(name) {}.apply {
                 isCheckable = true
+                backgroundTintList = ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                    intArrayOf(0xFF245E91.toInt(), Color.WHITE))
+                setTextColor(ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                    intArrayOf(Color.WHITE, 0xFF245E91.toInt())))
                 setOnClickListener { modifiers = if (isChecked) modifiers or bit else modifiers and bit.inv() }
                 contentDescription = "$name cho phím tiếp theo"
             }
             modifierButtons.add(button)
-            modifiersRow.addView(button, LinearLayout.LayoutParams(0, -2, 1f))
+            modifiersRow.addView(button, LinearLayout.LayoutParams(0, context.dp(52), 1f).apply { if (modifierButtons.size > 1) leftMargin = context.dp(4) })
         }
         view.addView(modifiersRow)
         view.addView(context.label("Ctrl/Shift/Alt/Win áp dụng một lần cho phím PC tiếp theo."))
@@ -126,18 +142,17 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
         }
         expandButton = expanded
         view.addView(expanded)
-        val keyboard = context.column()
-        keyboard.minimumWidth = context.dp(680)
+        // Full PC rows scale to the screen width: no clipped keys, no horizontal scroll.
         listOf("`1234567890-=", "qwertyuiop[]\\", "asdfghjkl;'", "zxcvbnm,./").forEach { chars ->
             val row = LinearLayout(context)
-            chars.forEach { char ->
-                row.addView(context.action(char.toString(), true) { pcKey(TextEncoder.key(char).code) }.apply {
-                    minWidth = context.dp(48); minimumWidth = context.dp(48); setPadding(0, 0, 0, 0)
-                }, LinearLayout.LayoutParams(0, -2, 1f))
+            chars.forEachIndexed { index, char ->
+                row.addView(keyButton(char.toString()) { pcKey(TextEncoder.key(char).code) },
+                    LinearLayout.LayoutParams(0, context.dp(48), 1f).apply {
+                        if (index > 0) leftMargin = context.dp(2)
+                    })
             }
-            keyboard.addView(row)
+            pc.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(4) })
         }
-        pc.addView(HorizontalScrollView(context).apply { isFillViewport = true; addView(keyboard) })
         addKeyRow((1..6).map { "F$it" to it + 57 }, pc)
         addKeyRow((7..12).map { "F$it" to it + 57 }, pc)
         addKeyRow(listOf("Home" to 74, "End" to 77, "PgUp" to 75, "PgDn" to 78, "Del" to 76), pc)
@@ -145,15 +160,25 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
         pcMode = savedMode == "pc"
         configureMode()
     }
+    /** Compact rectangular key that can shrink to fit its row instead of clipping. */
+    private fun keyButton(label: String, run: () -> Unit) =
+        MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = label; isAllCaps = false; textSize = 14f
+            cornerRadius = context.dp(8); insetTop = 0; insetBottom = 0
+            minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
+            setPadding(0, 0, 0, 0); setTextColor(0xFF245E91.toInt())
+            setOnClickListener { run() }
+        }
     private fun addKeyRow(keys: List<Pair<String, Int>>, parent: LinearLayout = view) {
         val row = LinearLayout(context)
-        keys.forEach { (label, code) ->
-            row.addView(context.action(label, true) { pcKey(code) }.apply {
+        keys.forEachIndexed { index, (label, code) ->
+            row.addView(keyButton(label) { pcKey(code) }.apply {
                 contentDescription = when (code) { 42 -> "Xóa lùi trên máy đích"; 80 -> "Trái"; 81 -> "Xuống"; 82 -> "Lên"; 79 -> "Phải"; else -> label }
-                minWidth = context.dp(48); minimumWidth = context.dp(48)
-            }, LinearLayout.LayoutParams(0, -2, 1f))
+            }, LinearLayout.LayoutParams(0, context.dp(52), 1f).apply {
+                if (index > 0) leftMargin = context.dp(4)
+            })
         }
-        parent.addView(row)
+        parent.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = context.dp(4) })
     }
     private fun pcKey(code: Int) {
         remote()?.key(code, modifiers)
@@ -210,6 +235,14 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
     }
     fun setConnected(connected: Boolean) {
         send.isEnabled = connected
-        if (!connected) { directArmed = false; result.text = "Kết nối thiết bị để gửi. Nội dung đang soạn được giữ lại." }
+        if (!connected) {
+            directArmed = false
+            result.text = NOT_CONNECTED
+        } else if (result.text.toString() == NOT_CONNECTED) {
+            // Clear the stale not-connected message once a host is connected.
+            result.text = "Đã kết nối — chọn ô nhập trên máy đích trước khi gửi."
+            field.error = null
+        }
     }
+    private companion object { const val NOT_CONNECTED = "Kết nối thiết bị để gửi. Nội dung đang soạn được giữ lại." }
 }

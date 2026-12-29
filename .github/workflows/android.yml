@@ -47,7 +47,9 @@ jobs:
         run: |
           set -euo pipefail
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/BlueRemote.apk"
-          printf 'Build #%s · commit `%s`\n\nAPK ký dev cố định. Test và lint đã qua trên GitHub Actions.\n\nBản 0.9 không đổi HID descriptor: cài đè bản cũ, không cần quên ghép đôi.\n' "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" > "$RUNNER_TEMP/release.md"
+          version_name=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)
+          test -n "$version_name"
+          printf 'Build #%s · BlueRemote %s · commit `%s`\n\nAPK ký dev cố định. Test và lint đã qua trên GitHub Actions.\n\nLưu ý ghép đôi: bản 0.10 đã đổi HID descriptor (thêm consumer control cho Back/Home/Menu) nên khi nâng từ bản trước 0.10 phải quên ghép đôi ở cả hai máy rồi ghép lại. Từ 0.10 trở đi descriptor không đổi thêm, cài đè bình thường.\n' "$GITHUB_RUN_NUMBER" "$version_name" "$GITHUB_SHA" > "$RUNNER_TEMP/release.md"
           release_tag="build-$GITHUB_RUN_NUMBER"
           if ! gh release view "$release_tag" >/dev/null 2>&1; then
             gh release create "$release_tag" --draft --target "$GITHUB_SHA" --title "BlueRemote · build $GITHUB_RUN_NUMBER" --notes-file "$RUNNER_TEMP/release.md"
