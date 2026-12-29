@@ -1,5 +1,23 @@
 # BlueRemote
 
+## Bản 0.10
+
+Màn hình **Mouse / Keyboard** theo bố cục app Bluetooth keyboard & mouse phổ biến, tự viết lại trên BlueRemote: thanh trên cùng với chọn thiết bị, banner hồng khi chưa kết nối kèm nút **Connect**, touchpad xanh đậm toàn màn hình với dải cuộn ở mép phải, hai pad click lớn, hàng **Undo / Redo / Copy / Paste** (Ctrl+Z/Y/C/V), mũi tên trái/phải, và **Back / Home / Menu** ở hàng dưới — Back dùng tự do, không khóa, không paywall.
+
+> **Lưu ý quan trọng — bắt buộc quên ghép đôi lại:** bản này thêm consumer control report (Report ID 3) cho Back/Home/Menu vào HID descriptor. Sau khi cài, **quên ghép đôi (Unpair) ở cả hai thiết bị rồi ghép đôi lại** để máy đích nhận descriptor mới; không làm bước này Back/Home/Menu (và có thể cả chuột/bàn phím) sẽ không hoạt động đúng. Back/Home/Menu chỉ có ở profile mặc định Chuột + bàn phím; hai profile tương thích chỉ chuột/chỉ bàn phím giữ nguyên một report không số như cũ.
+
+## Bản 0.9
+
+Nền kết nối và điều khiển cốt lõi theo hướng tính năng của các app Bluetooth keyboard & mouse phổ biến, tự viết lại trên BlueRemote.
+
+- Khi phiên lỗi, banner kết nối có nút **Khởi động lại phiên** ngay trên màn hình chính (dừng phiên nằm trong menu ☰ và khi bấm tên thiết bị); cấp quyền Bluetooth hoặc bật Bluetooth xong app tự tiếp tục bắt đầu phiên, không phải bấm lại.
+- Thiết bị thứ hai tự kết nối vào không ghi đè máy đang điều khiển; sự kiện ngắt của máy khác không nhả phím/chuột của phiên hiện tại.
+- Chạm hai ngón = click phải, chạm ba ngón = click giữa (vuốt hai ngón vẫn cuộn); click giữa cũng có trong menu ☰. Màn hình giữ sáng khi đang ở màn điều khiển.
+- Nút **Gửi clipboard sang máy đích** trong màn Bàn phím (icon bàn phím ở thanh trên) gửi nội dung clipboard qua đường gửi văn bản hiện có, tôn trọng công tắc Telex.
+- Cài đặt nhịp gửi chậm được lưu qua lần mở app và chỉnh được cả khi chưa có phiên; nhãn độ nhạy nói rõ gồm cả chuột và cuộn. Cài đặt hiện version/build; app có icon riêng.
+- Debug log ghi trên luồng nền thay vì đồng bộ trên main thread.
+- CI chạy cả cho pull request nhưng chỉ publish release từ `main`; giữ 3 release gần nhất để có bản lùi.
+
 ## Bản 0.8
 
 Con lăn ảo bên phải touchpad: giữ ngón tay trên vùng Con lăn rồi vuốt dọc để phát các nấc cuộn, nhấc ngón dừng. Cài đặt có Đảo chiều cuộn, lưu qua lần mở app và áp dụng cho con lăn lẫn cử chỉ hai ngón. Hai ngón lấy chuyển động tâm của hai điểm chạm và gom phần dịch chuyển lẻ. Nút Cuộn lên/xuống vẫn giữ ý nghĩa theo nhãn.
@@ -29,7 +47,7 @@ Sửa ID report Bluetooth boot (chuột 2, bàn phím 1), giới hạn GET_REPOR
 
 APK mới nhất: https://github.com/ngoloc2k4/BlueRemote/releases/latest
 
-Actions tạo release draft theo build, tải APK lên rồi tải về đối chiếu byte trước khi publish/latest. Chỉ sau khi publish thành công mới xóa release trước. Không sửa tag hoặc asset của bản đang phát hành. Nếu bước xuất bản lỗi, bản cũ vẫn tải được; nếu cleanup lỗi, có thể tạm có nhiều release và lần chạy sau sẽ dọn. Workflow tuần tự, không hủy bản đang publish khi có push mới.
+Actions tạo release draft theo build, tải APK lên rồi tải về đối chiếu byte trước khi publish/latest. Chỉ sau khi publish thành công mới dọn các release cũ hơn 3 bản gần nhất. Không sửa tag hoặc asset của bản đang phát hành. Nếu bước xuất bản lỗi, bản cũ vẫn tải được; nếu cleanup lỗi, có thể tạm có nhiều release và lần chạy sau sẽ dọn. Workflow tuần tự, không hủy bản đang publish khi có push mới.
 
 ## Tương thích HID (0.4)
 
@@ -57,12 +75,12 @@ Minimum Android 8 (API 26); chức năng remote cần Android 9+ (API 28) và fi
 
 ## Sử dụng
 
-1. Cài APK từ artifact của GitHub Actions lên điện thoại làm remote.
-2. Bật Bluetooth, chọn **Bật phiên**, cấp quyền, nhấn lại Bật phiên nếu vừa cấp quyền hoặc bật Bluetooth.
-3. Chọn **Ghép đôi**. Trên Android đích, mở cài đặt Bluetooth và ghép đôi với điện thoại remote.
-4. Chọn **Kết nối** và tên máy đích. Chạm touchpad để click; hai ngón để cuộn. Bật giữ chuột để kéo, tắt để thả.
-5. Dùng bàn phím US hoặc phím điều hướng. Tiếng Việt phụ thuộc bộ gõ máy đích.
-6. Chọn **Dừng** để kết thúc phiên. Sau khi Bluetooth tắt hoặc HID bị hủy đăng ký, dừng rồi bật lại phiên.
+1. Cài APK từ release mới nhất (hoặc artifact của GitHub Actions) lên điện thoại làm remote. **Nâng từ bản cũ lên 0.10: quên ghép đôi ở cả hai máy rồi ghép lại** (descriptor có thêm consumer report cho Back/Home/Menu).
+2. Bấm **Connect** trên banner, cấp quyền Bluetooth nếu được hỏi; nếu Bluetooth đang tắt, app mở màn hình bật Bluetooth và tự tiếp tục khi quay lại.
+3. Chọn tên máy đích trong danh sách (lần sau **Connect** tự nối lại máy gần nhất), hoặc **Ghép đôi mới** rồi trên máy đích mở cài đặt Bluetooth và ghép đôi với điện thoại remote, sau đó chọn máy vừa ghép.
+4. Chạm touchpad để click trái; chạm hai ngón click phải, chạm ba ngón click giữa, vuốt hai ngón hoặc dải cuộn mép phải để cuộn. Hai pad lớn dưới touchpad là click trái/phải. **Undo/Redo/Copy/Paste** gửi Ctrl+Z/Y/C/V; **Back/Home/Menu** gửi phím consumer tương ứng. Giữ chuột để kéo nằm trong menu ☰.
+5. Icon bàn phím ở thanh trên mở màn **Bàn phím**: soạn & gửi, gõ trực tiếp, PC keyboard, hoặc **Gửi clipboard sang máy đích**. Tiếng Việt phụ thuộc bộ gõ Telex của máy đích khi bật công tắc Telex.
+6. Bấm tên thiết bị để ngắt kết nối/dừng/khởi động lại phiên; khi phiên lỗi banner có sẵn **Khởi động lại phiên**.
 
 ## Phát triển
 

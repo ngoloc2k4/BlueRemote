@@ -15,14 +15,17 @@ class Touchpad(context: Context, private val remote: () -> RemoteInput?) : View(
     private var started = 0L
     private val scrollGesture = ScrollGesture()
     private val tapDrag = TapDrag(slopPx = 48f * resources.displayMetrics.density)
+    private val multiTap = MultiFingerTap(slopPx = 32f * resources.displayMetrics.density)
     private var reversed = false
     private var remainderX = 0f
     private var remainderY = 0f
     init {
-        val color = android.util.TypedValue()
-        context.theme.resolveAttribute(com.google.android.material.R.attr.colorSurfaceContainer, color, true)
-        setBackgroundColor(color.data)
-        contentDescription = "Touchpad: chạm để click, chạm hai lần rồi vuốt để kéo, hai ngón để cuộn"
+        // Dark-blue rounded pad matching the reference Mouse/Keyboard screen.
+        background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(0xFF0B4F6E.toInt())
+            cornerRadius = 16f * resources.displayMetrics.density
+        }
+        contentDescription = "Touchpad: chạm để click, chạm hai lần rồi vuốt để kéo, chạm hai ngón click phải, vuốt hai ngón cuộn, chạm ba ngón click giữa"
     }
 
     /** Vertical centroid of the active pointers, optionally ignoring the one leaving the gesture. */
@@ -55,11 +58,13 @@ class Touchpad(context: Context, private val remote: () -> RemoteInput?) : View(
             MotionEvent.ACTION_DOWN -> {
                 x = event.x; y = event.y; travel = 0f; multiTouch = false
                 started = event.eventTime; scrollGesture.reset(); remainderX = 0f; remainderY = 0f
+                multiTap.down(event.eventTime)
                 // A second tap inside the window keeps the left button down for this whole gesture.
                 if (doubleTapDrag && tapDrag.down(event.eventTime, event.x, event.y)) remote()?.hold(true)
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 multiTouch = true
+                multiTap.pointerDown(event.pointerCount)
                 // A multi-finger gesture never drags.
                 endDrag()
                 rebase(event)
@@ -79,17 +84,26 @@ class Touchpad(context: Context, private val remote: () -> RemoteInput?) : View(
                 travel += abs(dx) + abs(dy)
                 if (event.pointerCount > 1) {
                     val steps = scrollGesture.move(dy / resources.displayMetrics.density, reversed, sensitivity)
+                    multiTap.move(abs(dx) + abs(dy), steps)
                     if (steps != 0) remote()?.scroll(steps)
                 } else if (!multiTouch) {
                         val scale = sensitivity / resources.displayMetrics.density
                         remainderX += dx * scale; remainderY += dy * scale
                         val mx = remainderX.toInt(); val my = remainderY.toInt()
                         remote()?.move(mx, my); remainderX -= mx; remainderY -= my
+                } else {
+                    // One finger left after a multi-touch gesture: its travel still cancels a tap.
+                    multiTap.move(abs(dx) + abs(dy), 0)
                 }
                 x = event.x; y = currentY
             }
             MotionEvent.ACTION_UP -> {
-                if (multiTouch) tapDrag.reset()
+                if (multiTouch) {
+                    tapDrag.reset()
+                    // A short, still two/three-finger touch clicks; a scroll never reaches here as a tap.
+                    val mask = multiTap.up(event.eventTime)
+                    if (mask != 0) remote()?.click(mask)
+                }
                 else {
                     val isTap = travel < ViewConfiguration.get(context).scaledTouchSlop &&
                         event.eventTime - started < 300
@@ -99,7 +113,7 @@ class Touchpad(context: Context, private val remote: () -> RemoteInput?) : View(
                     if (wasDragging) remote()?.hold(false) else if (isTap) performClick()
                 }
             }
-            MotionEvent.ACTION_CANCEL -> { endDrag(); remote()?.release() }
+            MotionEvent.ACTION_CANCEL -> { multiTap.reset(); endDrag(); remote()?.release() }
         }
         return true
     }

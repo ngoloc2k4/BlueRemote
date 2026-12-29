@@ -11,13 +11,14 @@ class ScrollWheel(context: Context, private val scroll: (Int) -> Unit) : AppComp
     private var lastY = 0f
     private var reversed = false
     init {
-        text = "▲\nCon lăn\n▼"
-        gravity = android.view.Gravity.CENTER
-        textSize = 16f
+        // Thin strip inside the touchpad's right edge; chevron sits at the bottom.
+        text = "⌄"
+        gravity = android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL
+        textSize = 20f
+        setTextColor(0xFFBFE3F2.toInt())
+        setPadding(0, 0, 0, (8 * resources.displayMetrics.density).toInt())
         contentDescription = "Con lăn chuột: giữ rồi vuốt lên hoặc xuống để cuộn"
-        val color = android.util.TypedValue()
-        context.theme.resolveAttribute(com.google.android.material.R.attr.colorSurfaceContainer, color, true)
-        setBackgroundColor(color.data)
+        setBackgroundColor(android.graphics.Color.TRANSPARENT)
         isFocusable = true
     }
     override fun onTouchEvent(event: MotionEvent): Boolean {

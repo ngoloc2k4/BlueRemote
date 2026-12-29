@@ -13,6 +13,8 @@ class RemoteService : Service(), RemoteInput {
     private val adapter get() = getSystemService(BluetoothManager::class.java).adapter
     private var hid: BluetoothHidDevice? = null
     private var host: BluetoothDevice? = null
+    /** Device we asked to connect; its failure events are ours to report, others are not. */
+    private var pending: BluetoothDevice? = null
     private var registered = false
     var status = "Đang đăng ký Bluetooth HID…"; private set
     var onStatus: ((String) -> Unit)? = null
@@ -33,12 +35,20 @@ class RemoteService : Service(), RemoteInput {
     private var pendingWheel = 0
     private var clickRelease = false
     private var lastKeyboard = HidReports.keyboard()
+    private var lastConsumer = 0
+    private val consumerRelease = Runnable {
+        lastConsumer = 0
+        send(HidReports.ID_CONSUMER, HidReports.consumer())
+    }
     var keyInterval = 30L
     private var nextKeyAt = 0L
     data class Transfer(val done: Int, val total: Int, val state: String)
     var transfer = Transfer(0, 0, "Chưa gửi"); private set
     var onTransfer: ((Transfer) -> Unit)? = null
     val connected get() = host != null
+    val hostName get() = host?.let { it.name ?: it.address }
+    val pendingName get() = pending?.let { it.name ?: it.address }
+    val isRegistered get() = registered
     fun disconnect() { release(); host?.let { hid?.disconnect(it) } }
     private fun progress(state: String) {
         transfer = transfer.copy(done = transfer.total - keys.remainingReports, state = state)
@@ -68,26 +78,42 @@ class RemoteService : Service(), RemoteInput {
         override fun onAppStatusChanged(device: BluetoothDevice?, active: Boolean) {
             debug.write("HID registration active=$active")
             registered = active
-            if (!active) { host = null; release() }
+            if (!active) { host = null; pending = null; release() }
             update(if (active) "Sẵn sàng — chọn thiết bị đã ghép đôi" else "HID đã bị hủy đăng ký. Dừng rồi bật lại phiên.")
         }
         override fun onConnectionStateChanged(device: BluetoothDevice, state: Int) {
-            debug.write("connection state=$state")
-            if (state == BluetoothProfile.STATE_CONNECTED) {
-                bootProtocol = false
-                host = device; buttons = 0; release(); debugSnapshot()
-                update("Đã kết nối: ${device.name ?: device.address}")
-            } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
-                if (host == device) host = null
-                release(); update("Đã ngắt kết nối")
-            } else update("Đang thay đổi kết nối…")
+            debug.write("connection state=$state device=${device.address} host=${host?.address} pending=${pending?.address}")
+            when (state) {
+                BluetoothProfile.STATE_CONNECTED -> when {
+                    device == host -> Unit // Duplicate event for the current host changes nothing.
+                    host != null -> {
+                        // A second paired device must never steal the session from the current host.
+                        hid?.disconnect(device)
+                        update("Đã từ chối thiết bị thứ hai; vẫn kết nối: ${host?.name ?: host?.address}")
+                    }
+                    else -> {
+                        bootProtocol = false
+                        host = device; pending = null; buttons = 0; release(); debugSnapshot()
+                        update("Đã kết nối: ${device.name ?: device.address}")
+                    }
+                }
+                BluetoothProfile.STATE_DISCONNECTED -> when {
+                    device == host -> { host = null; pending = null; release(); update("Đã ngắt kết nối") }
+                    device == pending -> { pending = null; release(); update("Không kết nối được thiết bị đã chọn") }
+                    // Another device coming and going must not release input or overwrite status.
+                    else -> debug.write("ignored disconnect from non-host device")
+                }
+                else -> if (host == null || device == host || device == pending) update("Đang thay đổi kết nối…")
+            }
         }
         override fun onGetReport(device: BluetoothDevice, type: Byte, id: Byte, size: Int) {
             debug.write("GET_REPORT type=$type id=$id size=$size")
-            val logicalId = (1..2).firstOrNull { HidReports.wireId(profile, it, bootProtocol) == id.toInt() }
+            if (host != null && device != host) { hid?.reportError(device, BluetoothHidDevice.ERROR_RSP_UNSUPPORTED_REQ); return }
+            val logicalId = (1..3).firstOrNull { HidReports.wireId(profile, it, bootProtocol) == id.toInt() }
             if (type == BluetoothHidDevice.REPORT_TYPE_INPUT && logicalId != null) {
                 val report = when (logicalId) {
                     HidReports.ID_KEYBOARD -> lastKeyboard
+                    HidReports.ID_CONSUMER -> HidReports.consumer(lastConsumer)
                     else -> HidReports.mouse(buttons)
                 }
                 val payload = HidReports.payload(logicalId, report, bootProtocol)
@@ -96,12 +122,14 @@ class RemoteService : Service(), RemoteInput {
         }
         override fun onSetProtocol(device: BluetoothDevice, protocol: Byte) {
             debug.write("SET_PROTOCOL=$protocol (0=boot,1=report)")
+            if (host != null && device != host) return
             release()
             bootProtocol = protocol.toInt() == 0
             release()
         }
         override fun onSetReport(device: BluetoothDevice, type: Byte, id: Byte, data: ByteArray) {
             debug.write("SET_REPORT type=$type id=$id length=${data.size}")
+            if (host != null && device != host) { hid?.reportError(device, BluetoothHidDevice.ERROR_RSP_UNSUPPORTED_REQ); return }
             hid?.reportError(device, BluetoothHidDevice.ERROR_RSP_UNSUPPORTED_REQ)
         }
     }
@@ -114,7 +142,7 @@ class RemoteService : Service(), RemoteInput {
             if (!proxy.registerApp(info, null, null, mainExecutor, callback)) update("Không đăng ký được HID trên điện thoại này")
         }
         override fun onServiceDisconnected(profile: Int) {
-            hid = null; host = null; registered = false; buttons = 0
+            hid = null; host = null; pending = null; registered = false; buttons = 0
             release()
             update("Bluetooth không khả dụng. Dừng rồi bật lại phiên.")
         }
@@ -122,6 +150,7 @@ class RemoteService : Service(), RemoteInput {
     override fun onCreate() {
         super.onCreate()
         running = true
+        keyInterval = if (getSharedPreferences("ui", MODE_PRIVATE).getBoolean("slowSend", false)) 60L else 30L
         handler.post(pump)
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel("remote", "Phiên điều khiển", NotificationManager.IMPORTANCE_LOW))
@@ -138,8 +167,10 @@ class RemoteService : Service(), RemoteInput {
     fun devices(): List<BluetoothDevice> = adapter?.bondedDevices?.toList().orEmpty().sortedBy { it.name ?: it.address }
     fun connect(device: BluetoothDevice) {
         if (!registered) { update("HID chưa sẵn sàng"); return }
-        if (host != null) { update("Dừng phiên hiện tại trước khi đổi thiết bị"); return }
-        if (hid?.connect(device) != true) update("Không bắt đầu được kết nối")
+        if (host != null) { update("Ngắt kết nối máy hiện tại trước khi đổi thiết bị"); return }
+        if (pending != null) { update("Đang kết nối thiết bị đã chọn; chờ hoặc dừng phiên để chọn lại"); return }
+        pending = device
+        if (hid?.connect(device) != true) { pending = null; update("Không bắt đầu được kết nối") }
     }
     private fun send(id: Int, data: ByteArray): Boolean {
         val device = host ?: return false
@@ -149,7 +180,7 @@ class RemoteService : Service(), RemoteInput {
         if (debug.enabled) debug.write("SEND logicalId=$id wireId=$wireId length=${payload.size} localAccepted=$sent receiverConfirmed=unknown payload=${if (id == HidReports.ID_KEYBOARD) "keyboard-redacted" else payload.joinToString("") { "%02x".format(it) }}")
         if (!sent) {
             // A failed release must not let later input continue against unknown host state.
-            host = null
+            host = null; pending = null
             release()
             hid?.disconnect(device)
             update("Lỗi gửi HID: đã dừng đầu vào và yêu cầu ngắt kết nối. Kết nối lại để tiếp tục.")
@@ -178,9 +209,10 @@ class RemoteService : Service(), RemoteInput {
         if (profile == HidReports.Profile.KEYBOARD) return
         buttons = if (down && host != null) 1 else 0; sendPointer(buttons)
     }
-    override fun click(right: Boolean) {
+    override fun click(mask: Int) {
         if (host == null || clickRelease || profile == HidReports.Profile.KEYBOARD) return
-        flushPointer(); sendPointer(buttons or if (right) 2 else 1); clickRelease = host != null
+        if (mask !in intArrayOf(1, 2, 4)) return
+        flushPointer(); sendPointer(buttons or mask); clickRelease = host != null
     }
     fun key(code: Int, modifiers: Int = 0) {
         if (profile == HidReports.Profile.MOUSE) { update("Profile chỉ chuột: đổi sang bàn phím trong Cài đặt"); return }
@@ -189,6 +221,17 @@ class RemoteService : Service(), RemoteInput {
         if (keys.add(listOf(KeyStroke(code, modifiers)))) {
             transfer = Transfer(0, 2, "Đang phát phím"); onTransfer?.invoke(transfer)
         } else update("Hàng đợi đầy")
+    }
+    /** Back/Home/Menu consumer keys; free and unlocked, combined profile only. */
+    fun consumerKey(usage: Int) {
+        if (profile != HidReports.Profile.COMBINED) { update("Back/Home/Menu cần profile Chuột + bàn phím trong Cài đặt"); return }
+        if (host == null) { update("Chưa kết nối"); return }
+        if (bootProtocol) { update("Máy đích đang ở boot protocol; Back/Home/Menu cần report protocol"); return }
+        handler.removeCallbacks(consumerRelease)
+        lastConsumer = usage
+        if (send(HidReports.ID_CONSUMER, HidReports.consumer(usage))) {
+            handler.postDelayed(consumerRelease, 40)
+        } else lastConsumer = 0
     }
     data class SendResult(val queued: Boolean, val message: String)
     fun text(value: String, telex: Boolean): SendResult {
@@ -207,8 +250,12 @@ class RemoteService : Service(), RemoteInput {
     override fun release() {
         if (keys.busy) progress("Đã dừng — máy đích có thể mới nhận một phần. Bản nháp vẫn được giữ.")
         keys.clear(); lastKeyboard = HidReports.keyboard()
+        handler.removeCallbacks(consumerRelease)
+        val hadConsumer = lastConsumer != 0; lastConsumer = 0
         pendingX = 0; pendingY = 0; pendingWheel = 0; clickRelease = false
-        buttons = 0; sendPointer(0); send(HidReports.ID_KEYBOARD, lastKeyboard); onRelease?.invoke()
+        buttons = 0; sendPointer(0); send(HidReports.ID_KEYBOARD, lastKeyboard)
+        if (hadConsumer) send(HidReports.ID_CONSUMER, HidReports.consumer())
+        onRelease?.invoke()
     }
     override fun onDestroy() {
         destroyed = true
