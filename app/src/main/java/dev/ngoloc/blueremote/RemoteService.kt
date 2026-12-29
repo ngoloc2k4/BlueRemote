@@ -342,7 +342,7 @@ class RemoteService : Service(), RemoteInput {
         if (host == null) return SendResult(false, "Chưa kết nối")
         if (keys.busy) return SendResult(false, "Đang gửi")
         return try {
-            val strokes = List(backspaces) { KeyStroke(42) } + TextEncoder.encode(suffix, telex = false)
+            val strokes = List(backspaces) { KeyStroke(42) } + TextEncoder.encodeLenient(suffix)
             if (strokes.isEmpty()) return SendResult(true, "")
             if (keys.add(strokes)) {
                 transfer = Transfer(0, strokes.size * 2, "Đang phát phím"); onTransfer?.invoke(transfer)
@@ -351,12 +351,23 @@ class RemoteService : Service(), RemoteInput {
         } catch (error: IllegalArgumentException) { SendResult(false, error.message ?: "Văn bản không hỗ trợ") }
     }
     data class SendResult(val queued: Boolean, val message: String)
-    fun text(value: String, telex: Boolean): SendResult {
+    fun text(value: String, telex: Boolean, lenient: Boolean = false): SendResult {
         if (profile == HidReports.Profile.MOUSE) return SendResult(false, "Profile chỉ chuột không gửi bàn phím")
         if (host == null) return SendResult(false, "Chưa kết nối")
         if (keys.busy) return SendResult(false, "Đang gửi. Chờ hoặc chọn Dừng gửi.")
         return try {
-            val encoded = TextEncoder.encode(value, telex)
+            val encoded = when {
+                lenient -> TextEncoder.encodeLenient(value)
+                else -> try {
+                    TextEncoder.encode(value, telex)
+                } catch (error: IllegalArgumentException) {
+                    // Compose chunk with Vietnamese text while language is
+                    // English US: fall back to Telex keystrokes instead of
+                    // failing the send outright.
+                    if (telex) throw error
+                    TextEncoder.encode(value, telex = true)
+                }
+            }
             if (encoded.isEmpty()) return SendResult(false, "Nhập nội dung trước")
             if (keys.add(encoded)) {
                 transfer = Transfer(0, encoded.size * 2, "Đang phát phím"); onTransfer?.invoke(transfer)

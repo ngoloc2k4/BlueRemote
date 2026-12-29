@@ -26,6 +26,21 @@ object TextEncoder {
         val normalized = text.replace("\r\n", "\n").replace('\r', '\n')
         return (if (telex) toTelex(normalized) else normalized).map(::key)
     }
+    /**
+     * Direct mode with a Vietnamese phone layout: composed chars HID US
+     * cannot encode (ó, ô, đ…) decompose to their Telex keystrokes so the
+     * host engine recomposes them — no per-character error. Anything else
+     * unencodable (emoji…) is skipped silently instead of failing the edit.
+     */
+    fun encodeLenient(text: String): List<KeyStroke> {
+        require(text.length <= 4000) { "Tối đa 4.000 ký tự mỗi lần gửi" }
+        val normalized = text.replace("\r\n", "\n").replace('\r', '\n')
+        return normalized.flatMap { char ->
+            runCatching { listOf(key(char)) }.getOrElse {
+                runCatching { toTelex(char.toString()).map(::key) }.getOrDefault(emptyList())
+            }
+        }
+    }
     fun toTelex(text: String): String = Regex("[\\p{L}\\p{M}]+").replace(Normalizer.normalize(text, Normalizer.Form.NFC)) { word ->
         var tone = ""
         val letters = StringBuilder()

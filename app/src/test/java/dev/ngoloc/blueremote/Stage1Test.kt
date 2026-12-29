@@ -294,11 +294,13 @@ class Stage1UiTest {
             assertFalse(buttons.contains("Back"))
             val descriptions = allViews(root).filter { it.isShown }.mapNotNull { it.contentDescription?.toString() }
             assertTrue(descriptions.contains("Play / Pause"))
-            // Main-screen Direct/Compose bar replaces the old Send button.
-            assertTrue(buttons.contains("Direct"))
-            // Direct (default) never echoes, so no eye/mask button; clipboard + globe stay.
+            // Mode is implicit: Direct indicator label, not a switch button.
+            assertTrue(texts(root).contains("Direct"))
+            assertFalse(buttons.contains("Direct"))
+            // Direct (default): greyed textbox, no echo, no eye/Send; clipboard + globe stay.
             assertTrue(descriptions.containsAll(listOf("Clipboard", "Ngôn ngữ bàn phím")))
             assertFalse(descriptions.contains("Hiện/ẩn nội dung"))
+            assertFalse(descriptions.contains("Gửi đoạn văn"))
         } finally { controller.pause().stop().destroy() }
     }
 }

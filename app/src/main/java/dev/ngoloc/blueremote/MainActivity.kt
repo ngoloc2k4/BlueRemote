@@ -117,8 +117,10 @@ class MainActivity : AppCompatActivity() {
     private val macEntry = MacEntry()
     private lateinit var inputBar: LinearLayout
     private lateinit var inputEdit: ComposingEditText
-    private lateinit var modePill: com.google.android.material.button.MaterialButton
+    private lateinit var modeLabel: TextView
     private lateinit var eyeButton: ImageButton
+    private lateinit var sendButton: com.google.android.material.button.MaterialButton
+    private lateinit var inputFieldFrame: FrameLayout
     private var directSent = ""
     private var restoredDirectBuffer = ""
     private var directBlockedFor: String? = null
@@ -284,6 +286,9 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         settings = AppSettings(this)
+        // Direct is always the default mode; Compose is entered by tapping
+        // the textbox and left automatically after sending.
+        if (state == null) settings.mainInputMode = MainInputMode.DIRECT
         palette = settings.palette
         fullscreenActive = settings.startFullscreen
         screen = state?.getString("screen")?.let {
@@ -596,13 +601,18 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             visibility = View.GONE
         }
-        modePill = pill(settings.mainInputMode.label, palette.selected, "Direct / Compose", 52) {
-            toggleInputMode()
-        }.apply {
+        // Mode indicator only — never a button Lộc must press. Direct is
+        // the default; tapping the textbox enters Compose, sending (or
+        // Back) returns to Direct automatically.
+        modeLabel = TextView(this).apply {
+            text = settings.mainInputMode.label
+            gravity = Gravity.CENTER
+            textSize = 15f
             setTextColor(palette.text)
-            contentDescription = "Chế độ nhập: ${settings.mainInputMode.label}. Chạm để đổi Direct/Compose"
+            background = cardBackground(palette.selected, 16)
+            contentDescription = "Chế độ nhập: ${settings.mainInputMode.label}"
         }
-        inputBar.addView(modePill, LinearLayout.LayoutParams(dp(92), dp(52)))
+        inputBar.addView(modeLabel, LinearLayout.LayoutParams(dp(80), dp(52)))
 
         inputEdit = ComposingEditText(this).apply {
             id = View.generateViewId()
@@ -614,6 +624,9 @@ class MainActivity : AppCompatActivity() {
             setHintTextColor(palette.muted)
             background = null
             setPadding(dp(14), dp(10), dp(4), dp(10))
+        }
+        inputEdit.setOnClickListener {
+            if (settings.mainInputMode == MainInputMode.DIRECT) setInputMode(MainInputMode.COMPOSE)
         }
         inputEdit.onEnter = { inputEnter() }
         inputEdit.onDeleteEmpty = {
@@ -633,16 +646,18 @@ class MainActivity : AppCompatActivity() {
                 inputEdit.post { flushDirect() }
             }
         })
-        val fieldFrame = FrameLayout(this).apply { background = cardBackground(palette.surface, 12) }
-        fieldFrame.addView(inputEdit, FrameLayout.LayoutParams(-1, dp(52)).apply { rightMargin = dp(44) })
-        fieldFrame.addView(iconButton(R.drawable.ic_clipboard, "Clipboard") { inputClipboard() },
+        inputFieldFrame = FrameLayout(this).apply { background = cardBackground(palette.surface, 12) }
+        inputFieldFrame.addView(inputEdit, FrameLayout.LayoutParams(-1, dp(52)).apply { rightMargin = dp(44) })
+        inputFieldFrame.addView(iconButton(R.drawable.ic_clipboard, "Clipboard") { inputClipboard() },
             FrameLayout.LayoutParams(dp(44), dp(52), Gravity.END or Gravity.CENTER_VERTICAL))
-        inputBar.addView(fieldFrame, LinearLayout.LayoutParams(0, dp(52), 1f).apply { leftMargin = dp(6) })
+        inputBar.addView(inputFieldFrame, LinearLayout.LayoutParams(0, dp(52), 1f).apply { leftMargin = dp(6) })
 
         eyeButton = iconButton(R.drawable.ic_eye, "Hiện/ẩn nội dung") { toggleInputMask() }
         inputBar.addView(eyeButton, LinearLayout.LayoutParams(dp(44), dp(52)))
         inputBar.addView(iconButton(R.drawable.ic_globe, "Ngôn ngữ bàn phím") { toggleInputLanguage() },
             LinearLayout.LayoutParams(dp(44), dp(52)))
+        sendButton = pill("Gửi", palette.accent, "Gửi đoạn văn", 52) { sendInputBar() }
+        inputBar.addView(sendButton, LinearLayout.LayoutParams(dp(64), dp(52)).apply { leftMargin = dp(4) })
         if (settings.mainInputMode == MainInputMode.DIRECT && restoredDirectBuffer.isNotEmpty()) {
             clearingInput = true
             inputEdit.setText(restoredDirectBuffer)
@@ -653,30 +668,37 @@ class MainActivity : AppCompatActivity() {
         applyInputModeUi()
     }
 
-    /** Direct: box stays visually empty (hint only), no eye. Compose: text + eye. */
+    /**
+     * Direct: textbox looks disabled (greyed, hint only, no eye/Send) but
+     * still holds IME focus so typing sends immediately. Tapping it enters
+     * Compose: field enabled, text shows, eye + explicit Send appear.
+     */
     private fun applyInputModeUi() {
         val mode = settings.mainInputMode
+        modeLabel.text = mode.label
+        modeLabel.contentDescription = "Chế độ nhập: ${mode.label}"
         inputEdit.echoHidden = !mode.echoesText
         inputEdit.hint = if (mode == MainInputMode.DIRECT)
             "Type to send directly" else "Enter text and press send"
+        inputFieldFrame.alpha = if (mode == MainInputMode.DIRECT) 0.55f else 1f
         eyeButton.visibility = if (mode.echoesText) View.VISIBLE else View.GONE
+        sendButton.visibility = if (mode.echoesText) View.VISIBLE else View.GONE
     }
 
-    private fun toggleInputMode() {
-        settings.mainInputMode = if (settings.mainInputMode == MainInputMode.DIRECT)
-            MainInputMode.COMPOSE else MainInputMode.DIRECT
-        // Switching modes starts clean so nothing is sent twice.
+    /** Implicit mode switch — no pill tapping. Starts clean, keeps IME open. */
+    private fun setInputMode(mode: MainInputMode) {
+        if (settings.mainInputMode == mode) { applyInputModeUi(); return }
+        settings.mainInputMode = mode
         clearingInput = true; inputEdit.text.clear(); clearingInput = false
-        directSent = ""; directBlockedFor = null
-        modePill.text = settings.mainInputMode.label
-        modePill.contentDescription =
-            "Chế độ nhập: ${settings.mainInputMode.label}. Chạm để đổi Direct/Compose"
+        directSent = ""; directBlockedFor = null; pendingDirectEnter = false
         applyInputModeUi()
         Toast.makeText(this,
-            if (settings.mainInputMode == MainInputMode.DIRECT) "Direct: gõ là gửi ngay, không hiện lại"
-            else "Compose: gõ cả cụm, Enter để gửi",
+            if (mode == MainInputMode.DIRECT) "Direct: gõ là gửi ngay, không hiện lại"
+            else "Compose: gõ cả cụm rồi bấm Gửi",
             Toast.LENGTH_SHORT).show()
         inputEdit.requestFocus()
+        getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            ?.showSoftInput(inputEdit, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
     }
 
     private fun toggleInputMask() {
@@ -717,7 +739,7 @@ class MainActivity : AppCompatActivity() {
             if (remote?.connected != true) { kickReconnect(); return }
             if (clip.contains('\n')) {
                 // Multi-line clipboard sends as one chunk; field starts fresh.
-                val result = remote?.text(clip, telex = false) // Direct clipboard: raw, host engine composes
+                val result = remote?.text(clip, telex = false, lenient = true) // Direct clipboard: raw/lenient, host engine composes
                 Toast.makeText(this, result?.message ?: "Chưa kết nối", Toast.LENGTH_SHORT).show()
                 if (result?.queued == true) {
                     clearingInput = true; inputEdit.text.clear(); clearingInput = false
@@ -754,16 +776,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Compose: send the whole chunk at once (Telex + slow-send pace). */
+    /**
+     * Compose: send the whole chunk at once (Telex check per language,
+     * Vietnamese text falls back to Telex keystrokes in English mode).
+     * Wired to both the IME send action and the visible Send button.
+     * Success clears the field and returns to Direct automatically;
+     * failure keeps the text and says why.
+     */
     private fun sendInputBar() {
         val text = inputEdit.text.toString()
-        if (text.isEmpty()) return
-        if (remote?.connected != true) kickReconnect()
+        if (text.isEmpty()) {
+            Toast.makeText(this, "Nhập nội dung trước", Toast.LENGTH_SHORT).show(); return
+        }
+        if (remote?.connected != true) {
+            kickReconnect()
+            Toast.makeText(this, "Chưa kết nối — đang kết nối lại, nội dung được giữ nguyên",
+                Toast.LENGTH_SHORT).show()
+            return
+        }
         val result = remote?.text(text, settings.telex)
         Toast.makeText(this, result?.message ?: "Chưa kết nối", Toast.LENGTH_SHORT).show()
-        if (result?.queued == true) {
-            clearingInput = true; inputEdit.text.clear(); clearingInput = false
-        }
+        if (result?.queued == true) setInputMode(MainInputMode.DIRECT)
     }
 
     /**
@@ -944,6 +977,9 @@ class MainActivity : AppCompatActivity() {
     override fun onBackPressed() {
         when {
             drawerOpen -> closeDrawer()
+            inputArmed && settings.mainInputMode == MainInputMode.COMPOSE -> {
+                setInputMode(MainInputMode.DIRECT)
+            }
             inputArmed -> {
                 inputArmed = false
                 hideKeyboard()
@@ -1008,6 +1044,7 @@ class MainActivity : AppCompatActivity() {
             // keeps the bar and only toggles the IME.
             screen == Screen.MOUSE && settings.textInputBar != TextInputBarMode.NEVER -> {
                 inputArmed = !inputArmed
+                if (inputArmed) setInputMode(MainInputMode.DIRECT)
                 updateInputBar()
                 if (inputArmed) {
                     inputEdit.requestFocus()
