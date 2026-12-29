@@ -65,5 +65,8 @@ class ConnectionFlowTest {
         assertEquals("ipos a2 disconnected", NotificationText.title("ipos a2", "disconnected"))
         assertEquals("BlueRemote", NotificationText.title(null, "disconnected"))
         assertEquals("Click here to control the device.", NotificationText.TEXT)
+        assertEquals(listOf("Disconnect", "Close app"), NotificationText.actions("connected"))
+        assertEquals(listOf("Disconnect", "Close app"), NotificationText.actions("connecting"))
+        assertEquals(listOf("Close app"), NotificationText.actions("disconnected"))
     }
 }
