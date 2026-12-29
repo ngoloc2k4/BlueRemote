@@ -8,7 +8,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toInt() ?: 1
-        versionName = "0.12"
+        versionName = "0.13"
     }
     signingConfigs {
         create("dev") {
@@ -21,7 +21,15 @@ android {
     buildTypes { getByName("release") { signingConfig = signingConfigs.getByName("dev") } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
-    testOptions { unitTests.isIncludeAndroidResources = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            // Robolectric fetches its android-all runtime at test time; the
+            // default Maven Central host rate-limits CI runners, repo1 does not.
+            it.systemProperty("robolectric.dependency.repo.id", "repo1")
+            it.systemProperty("robolectric.dependency.repo.url", "https://repo1.maven.org/maven2")
+        }
+    }
     buildFeatures { buildConfig = true }
 }
 dependencies {

@@ -27,21 +27,23 @@ class RemoteUiTest {
             val texts = views.filterIsInstance<TextView>().map { it.text.toString() }
             assertTrue(texts.contains("Mouse / Keyboard"))
             assertTrue(texts.any { it.endsWith("disconnected ▾") })
-            assertTrue(texts.contains("Bluetooth connection failed"))
+            // No known device and no failed retries yet: ready banner, not failure.
+            // The pink failure banner appears only after auto-reconnect exhausts.
+            assertTrue(texts.contains("Ready to connect"))
             assertFalse(texts.any { it.startsWith("Đã kết nối:") })
-            assertTrue(texts.contains("Make sure Bluetooth is enabled on the remote device."))
+            assertTrue(texts.contains("Choose the remote device to control."))
             val buttons = views.filterIsInstance<Button>().map { it.text.toString() }
             assertTrue(buttons.contains("Connect"))
             assertTrue(buttons.containsAll(listOf("Undo", "Redo", "Copy", "Paste", "←", "→", "Home", "Menu")))
             // Back is present, plainly labelled and unlocked: no "Unlock Back", no lock state.
             assertTrue(buttons.contains("Back"))
             assertFalse(buttons.any { it.contains("Unlock") })
-            val back = views.filterIsInstance<Button>().single { it.text.toString() == "Back" }
+            val back = views.filter { it.isShown }.filterIsInstance<Button>().single { it.text.toString() == "Back" }
             assertTrue(back.isEnabled)
             back.performClick() // No session: must not crash or start one.
             assertFalse(RemoteService.running)
             // Keyboard icon switches to the existing keyboard panel.
-            val keyboardIcon = views.single { it.contentDescription == "Bàn phím" }
+            val keyboardIcon = views.filter { it.isShown }.single { it.contentDescription == "Bàn phím" }
             keyboardIcon.performClick()
             assertFalse(RemoteService.running)
         } finally { controller.pause().stop().destroy() }

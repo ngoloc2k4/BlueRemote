@@ -12,6 +12,34 @@ object HidReports {
     const val CONSUMER_MENU = 0x0040
     const val CONSUMER_HOME = 0x0223
     const val CONSUMER_BACK = 0x0224
+    // Media usages; all fit the existing consumer array range 0..0x0224,
+    // so the descriptor (and pairing) is unchanged from 0.10.
+    const val CONSUMER_PLAY_PAUSE = 0x00CD
+    const val CONSUMER_STOP = 0x00B7
+    const val CONSUMER_PREVIOUS = 0x00B6
+    const val CONSUMER_NEXT = 0x00B5
+    const val CONSUMER_FAST_FORWARD = 0x00B3
+    const val CONSUMER_REWIND = 0x00B4
+    const val CONSUMER_VOLUME_UP = 0x00E9
+    const val CONSUMER_VOLUME_DOWN = 0x00EA
+    const val CONSUMER_MUTE = 0x00E2
+    /** Every consumer usage the UI can send; tests pin them inside the descriptor range. */
+    val consumerUsages = listOf(
+        CONSUMER_MENU, CONSUMER_HOME, CONSUMER_BACK, CONSUMER_PLAY_PAUSE, CONSUMER_STOP,
+        CONSUMER_PREVIOUS, CONSUMER_NEXT, CONSUMER_FAST_FORWARD, CONSUMER_REWIND,
+        CONSUMER_VOLUME_UP, CONSUMER_VOLUME_DOWN, CONSUMER_MUTE
+    )
+    /** Keypad usages for the Numpad screen (keyboard report, usage page 0x07). */
+    object Keypad {
+        const val NUM_LOCK = 0x53
+        const val DIVIDE = 0x54
+        const val MULTIPLY = 0x55
+        const val MINUS = 0x56
+        const val PLUS = 0x57
+        const val ENTER = 0x58
+        const val DOT = 0x63
+        fun digit(digit: Int): Int = if (digit == 0) 0x62 else 0x58 + digit // 1..9 -> 0x59..0x61
+    }
 
     enum class Profile(val label: String, val subclass: Byte) {
         COMBINED("Chuột + bàn phím", 0xC0.toByte()),

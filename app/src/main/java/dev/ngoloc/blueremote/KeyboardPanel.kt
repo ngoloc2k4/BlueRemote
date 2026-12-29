@@ -3,7 +3,6 @@ package dev.ngoloc.blueremote
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -15,7 +14,13 @@ import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.TextInputLayout
 
 /** Two explicit text modes; draft storage is independent from the transport queue. */
-class KeyboardPanel(private val context: Context, private val remote: () -> RemoteService?) {
+class KeyboardPanel(
+    private val context: Context,
+    private val palette: Palette = Palette.of(Design.LIGHT, false, ThemeColor.DEFAULT),
+    /** PC keyboard screen: only the full PC rows, no text editor or mode toggle. */
+    private val pcOnly: Boolean = false,
+    private val remote: () -> RemoteService?
+) {
     val view = context.column()
     private val preferences = context.getSharedPreferences("keyboard", Context.MODE_PRIVATE)
     private var direct = false
@@ -26,33 +31,33 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
     private var expandButton: MaterialButton? = null
     private var clearing = false
     private var directArmed = false
-    private val result = context.label("Chọn ô nhập trên máy đích trước khi gửi.")
+    private val result = context.label("Chọn ô nhập trên máy đích trước khi gửi.", color = palette.text)
     private val progress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
-    private val transferLabel = context.label("Chưa gửi")
+    private val transferLabel = context.label("Chưa gửi", color = palette.text)
     private val input = ComposingEditText(context)
     private val field = TextInputLayout(context)
     private val telex = MaterialSwitch(context).apply {
-        text = "Tiếng Việt qua Telex"; setTextColor(0xFF1B1B1B.toInt()); isChecked = preferences.getBoolean("telex", false)
+        text = "Tiếng Việt qua Telex"; setTextColor(palette.text); isChecked = preferences.getBoolean("telex", false)
         setOnCheckedChangeListener { _, enabled -> preferences.edit().putBoolean("telex", enabled).apply() }
     }
-    private val modeHint = context.label("")
-    private val send = context.action("Gửi đoạn văn") { sendText() }
+    private val modeHint = context.label("", color = palette.muted)
+    private val send = context.action("Gửi đoạn văn", textColor = palette.onAccent) { sendText() }
     private val pc = context.column()
     private var modifiers = 0
     private val modifierButtons = mutableListOf<MaterialButton>()
 
     init {
-        view.addView(context.label("Bàn phím", 22f))
+        view.addView(context.label(if (pcOnly) "PC keyboard" else "Bàn phím", 22f, palette.text))
         val modes = MaterialButtonToggleGroup(context).apply { isSingleSelection = true; isSelectionRequired = true }
         listOf("Soạn & gửi", "Gõ trực tiếp", "PC keyboard").forEachIndexed { index, title ->
             val button = context.action(title, true) {}.apply {
                 id = android.view.View.generateViewId()
                 backgroundTintList = ColorStateList(
                     arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                    intArrayOf(0xFF245E91.toInt(), Color.WHITE))
+                    intArrayOf(palette.accent, palette.surface))
                 setTextColor(ColorStateList(
                     arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                    intArrayOf(Color.WHITE, 0xFF245E91.toInt())))
+                    intArrayOf(palette.onAccent, palette.accent)))
             }
             modes.addView(button, LinearLayout.LayoutParams(0, -2, 1f))
             if (index == if (savedMode == "pc") 2 else 0) modes.check(button.id)
@@ -73,21 +78,19 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
                 }
             }
         }
-        view.addView(modes)
+        if (!pcOnly) view.addView(modes)
         view.addView(modeHint)
         field.hint = "Nội dung gửi đến máy đích"
         input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-        input.minLines = 2; input.maxLines = 5; input.setTextColor(0xFF1B1B1B.toInt()); input.setHintTextColor(0xFF64748B.toInt())
+        input.minLines = 2; input.maxLines = 5; input.setTextColor(palette.text); input.setHintTextColor(palette.muted)
         input.setText(preferences.getString("draft", ""))
         field.addView(input)
-        view.addView(field)
-        view.addView(telex)
-        val targetHint = context.label("Máy đích: layout US, Caps Lock tắt. Telex cần bộ gõ hỗ trợ bàn phím vật lý; emoji chưa hỗ trợ.")
-        view.addView(targetHint)
-        view.addView(send)
-        val clipboard = context.action("Gửi clipboard sang máy đích", true) { sendClipboard() }
-        view.addView(clipboard)
-        val restore = context.action("Khôi phục phần gõ trực tiếp vừa xếp hàng", true) {
+        if (!pcOnly) { view.addView(field); view.addView(telex) }
+        val targetHint = context.label("Máy đích: layout US, Caps Lock tắt. Telex cần bộ gõ hỗ trợ bàn phím vật lý; emoji chưa hỗ trợ.", color = palette.muted)
+        if (!pcOnly) { view.addView(targetHint); view.addView(send) }
+        val clipboard = context.action("Gửi clipboard sang máy đích", true, palette.accent) { sendClipboard() }
+        if (!pcOnly) view.addView(clipboard)
+        val restore = context.action("Khôi phục phần gõ trực tiếp vừa xếp hàng", true, palette.accent) {
             if (input.text.isNotEmpty()) result.text = "Ô nhập đang có nội dung. Sao chép/cất nội dung trước khi khôi phục."
             else {
                 directArmed = false
@@ -97,13 +100,11 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
                 result.text = "Đã khôi phục để chỉnh sửa. Máy đích có thể đã nhận một phần; kiểm tra trước khi gửi lại."
             }
         }
-        view.addView(restore)
+        if (!pcOnly) view.addView(restore)
         // Explicit list: only the text-editing controls hide in PC mode.
         textControls.addAll(listOf(field, telex, targetHint, send, clipboard, restore, result))
-        view.addView(result)
-        view.addView(progress)
-        view.addView(transferLabel)
-        view.addView(context.action("Dừng gửi / nhả phím", true) { directArmed = false; remote()?.release() })
+        if (!pcOnly) { view.addView(result); view.addView(progress); view.addView(transferLabel) }
+        view.addView(context.action("Dừng gửi / nhả phím", true, palette.accent) { directArmed = false; remote()?.release() })
         input.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -115,7 +116,7 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
         input.onImeSettled = { flushDirect() }
         input.onDeleteEmpty = { if (direct) remote()?.key(42) }
         input.onEnter = { if (direct && input.text.isEmpty()) remote()?.key(40) else sendText() }
-        view.addView(context.label("Phím PC", 18f))
+        if (!pcOnly) view.addView(context.label("Phím PC", 18f, palette.text))
         addKeyRow(listOf("Tab" to 43, "Esc" to 41, "⌫" to 42, "Enter" to 40))
         addKeyRow(listOf("←" to 80, "↑" to 82, "↓" to 81, "→" to 79, "Space" to 44))
         val modifiersRow = LinearLayout(context)
@@ -124,10 +125,10 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
                 isCheckable = true
                 backgroundTintList = ColorStateList(
                     arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                    intArrayOf(0xFF245E91.toInt(), Color.WHITE))
+                    intArrayOf(palette.accent, palette.surface))
                 setTextColor(ColorStateList(
                     arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                    intArrayOf(Color.WHITE, 0xFF245E91.toInt())))
+                    intArrayOf(palette.onAccent, palette.accent)))
                 setOnClickListener { modifiers = if (isChecked) modifiers or bit else modifiers and bit.inv() }
                 contentDescription = "$name cho phím tiếp theo"
             }
@@ -135,8 +136,8 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
             modifiersRow.addView(button, LinearLayout.LayoutParams(0, context.dp(52), 1f).apply { if (modifierButtons.size > 1) leftMargin = context.dp(4) })
         }
         view.addView(modifiersRow)
-        view.addView(context.label("Ctrl/Shift/Alt/Win áp dụng một lần cho phím PC tiếp theo."))
-        val expanded = context.action("Hiện bàn phím PC đầy đủ", true) {
+        view.addView(context.label("Ctrl/Shift/Alt/Win áp dụng một lần cho phím PC tiếp theo.", color = palette.muted))
+        val expanded = context.action("Hiện bàn phím PC đầy đủ", true, palette.accent) {
             pcExpanded = !pcExpanded
             configureMode()
         }
@@ -157,7 +158,8 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
         addKeyRow((7..12).map { "F$it" to it + 57 }, pc)
         addKeyRow(listOf("Home" to 74, "End" to 77, "PgUp" to 75, "PgDn" to 78, "Del" to 76), pc)
         pc.visibility = android.view.View.GONE; view.addView(pc)
-        pcMode = savedMode == "pc"
+        pcMode = pcOnly || savedMode == "pc"
+        if (pcOnly) pcExpanded = true
         configureMode()
     }
     /** Compact rectangular key that can shrink to fit its row instead of clipping. */
@@ -166,7 +168,7 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
             text = label; isAllCaps = false; textSize = 14f
             cornerRadius = context.dp(8); insetTop = 0; insetBottom = 0
             minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
-            setPadding(0, 0, 0, 0); setTextColor(0xFF245E91.toInt())
+            setPadding(0, 0, 0, 0); setTextColor(palette.accent)
             setOnClickListener { run() }
         }
     private fun addKeyRow(keys: List<Pair<String, Int>>, parent: LinearLayout = view) {
@@ -232,6 +234,10 @@ class KeyboardPanel(private val context: Context, private val remote: () -> Remo
         progress.progress = if (transfer.total == 0) 0 else transfer.done * 100 / transfer.total
         transferLabel.text = "${transfer.state} · ${transfer.done / 2}/${transfer.total / 2} phím (phía gửi)"
         if (transfer.done == transfer.total) input.post { flushDirect() }
+    }
+    /** Settings "Keyboard language" drives the same Telex switch shown here. */
+    fun setTelex(enabled: Boolean) {
+        if (telex.isChecked != enabled) telex.isChecked = enabled
     }
     fun setConnected(connected: Boolean) {
         send.isEnabled = connected

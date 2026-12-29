@@ -8,7 +8,11 @@ import android.os.*
 @android.annotation.TargetApi(28)
 @android.annotation.SuppressLint("MissingPermission") // Activity checks CONNECT before starting this private service.
 class RemoteService : Service(), RemoteInput {
-    companion object { var running = false; private set }
+    companion object {
+        var running = false; private set
+        const val ACTION_STOP = "dev.ngoloc.blueremote.STOP_SESSION"
+    }
+    private var foregroundStarted = false
     inner class LocalBinder : Binder() { val service get() = this@RemoteService }
     private val adapter get() = getSystemService(BluetoothManager::class.java).adapter
     private var hid: BluetoothHidDevice? = null
@@ -47,9 +51,13 @@ class RemoteService : Service(), RemoteInput {
     var onTransfer: ((Transfer) -> Unit)? = null
     val connected get() = host != null
     val hostName get() = host?.let { it.name ?: it.address }
+    val hostAddress get() = host?.address
     val pendingName get() = pending?.let { it.name ?: it.address }
+    val pendingAddress get() = pending?.address
     val isRegistered get() = registered
-    fun disconnect() { release(); host?.let { hid?.disconnect(it) } }
+    /** Consumer keys need the combined profile and report protocol on the host. */
+    val consumerReady get() = connected && profile == HidReports.Profile.COMBINED && !bootProtocol
+    fun disconnect() { release(); host?.let { hid?.disconnect(it) }; updateNotification() }
     private fun progress(state: String) {
         transfer = transfer.copy(done = transfer.total - keys.remainingReports, state = state)
         onTransfer?.invoke(transfer)
@@ -72,7 +80,41 @@ class RemoteService : Service(), RemoteInput {
         }
     }
     var onRelease: (() -> Unit)? = null
-    private fun update(value: String) { status = value; debug.write("state=$value"); onStatus?.invoke(value) }
+    private fun update(value: String) {
+        status = value; debug.write("state=$value"); updateNotification(); onStatus?.invoke(value)
+    }
+
+    /** Ongoing notification mirrors the reference: "<device> connected" + tap to control. */
+    private fun updateNotification() {
+        if (!foregroundStarted) return
+        val name = hostName ?: pendingName
+            ?: getSharedPreferences("ui", MODE_PRIVATE).getString("lastDeviceName", null)
+        val state = when {
+            host != null -> "connected"
+            pending != null -> "connecting"
+            else -> "disconnected"
+        }
+        val open = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val stop = PendingIntent.getService(
+            this, 1, Intent(this, RemoteService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val notification = Notification.Builder(this, "remote")
+            .setContentTitle(NotificationText.title(name, state))
+            .setContentText(NotificationText.TEXT)
+            .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .addAction(Notification.Action.Builder(null, "Stop", stop).build())
+            .build()
+        getSystemService(NotificationManager::class.java).notify(1, notification)
+    }
 
     private val callback = object : BluetoothHidDevice.Callback() {
         override fun onAppStatusChanged(device: BluetoothDevice?, active: Boolean) {
@@ -153,14 +195,20 @@ class RemoteService : Service(), RemoteInput {
         keyInterval = if (getSharedPreferences("ui", MODE_PRIVATE).getBoolean("slowSend", false)) 60L else 30L
         handler.post(pump)
         val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel("remote", "Phiên điều khiển", NotificationManager.IMPORTANCE_LOW))
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        startForeground(1, Notification.Builder(this, "remote").setContentTitle("BlueRemote đang hoạt động")
-            .setContentText("Mở ứng dụng để điều khiển hoặc dừng phiên")
-            .setSmallIcon(android.R.drawable.ic_menu_compass).setContentIntent(open).build())
+        manager.createNotificationChannel(
+            NotificationChannel("remote", "Connection", NotificationManager.IMPORTANCE_LOW)
+        )
+        // Placeholder until updateNotification fills in device + state below.
+        startForeground(1, Notification.Builder(this, "remote")
+            .setContentTitle(NotificationText.title(null, "disconnected"))
+            .setContentText(NotificationText.TEXT)
+            .setSmallIcon(android.R.drawable.ic_menu_compass).build())
+        foregroundStarted = true
+        updateNotification()
         if (adapter?.getProfileProxy(this, listener, BluetoothProfile.HID_DEVICE) != true) update("Thiết bị không cung cấp HID profile")
     }
     override fun onStartCommand(intent: Intent?, flags: Int, id: Int): Int {
+        if (intent?.action == ACTION_STOP) stopSelf()
         return START_NOT_STICKY
     }
     override fun onBind(intent: Intent) = LocalBinder()
