@@ -427,21 +427,21 @@ class MainActivity : AppCompatActivity() {
         val divider = View(this).apply { setBackgroundColor(0x66BFE3F2) }
         when (settings.scrollBarPosition) {
             ScrollBarPosition.RIGHT -> {
-                wheel.setHorizontal(false)
+                wheel.setBarHorizontal(false)
                 padFrame.addView(divider, FrameLayout.LayoutParams(dp(1), -1, Gravity.END).apply {
                     rightMargin = dp(36); topMargin = dp(16); bottomMargin = dp(48)
                 })
                 padFrame.addView(wheel, FrameLayout.LayoutParams(dp(36), -1, Gravity.END))
             }
             ScrollBarPosition.LEFT -> {
-                wheel.setHorizontal(false)
+                wheel.setBarHorizontal(false)
                 padFrame.addView(divider, FrameLayout.LayoutParams(dp(1), -1, Gravity.START).apply {
                     leftMargin = dp(36); topMargin = dp(16); bottomMargin = dp(48)
                 })
                 padFrame.addView(wheel, FrameLayout.LayoutParams(dp(36), -1, Gravity.START))
             }
             ScrollBarPosition.BOTTOM -> {
-                wheel.setHorizontal(true)
+                wheel.setBarHorizontal(true)
                 padFrame.addView(divider, FrameLayout.LayoutParams(-1, dp(1), Gravity.BOTTOM).apply {
                     bottomMargin = dp(36); leftMargin = dp(16); rightMargin = dp(48)
                 })

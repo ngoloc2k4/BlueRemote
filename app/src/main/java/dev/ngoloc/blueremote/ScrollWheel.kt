@@ -42,7 +42,7 @@ class ScrollWheel(context: Context, private val scroll: (Int) -> Unit) : AppComp
         isFocusable = true
     }
 
-    fun setHorizontal(value: Boolean) {
+    fun setBarHorizontal(value: Boolean) {
         horizontal = value
         text = if (value) "›" else "⌄"
         gravity = if (value) android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.END
