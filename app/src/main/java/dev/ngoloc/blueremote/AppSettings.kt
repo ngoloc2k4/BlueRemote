@@ -75,6 +75,10 @@ class AppSettings(private val context: Context) {
     var textInputBar: TextInputBarMode
         get() = enumOr("textInputBar", TextInputBarMode.WHEN_KEYBOARD_ACTIVE)
         set(v) = putString("textInputBar", v.name)
+    /** Last Direct/Compose choice on the main-screen input bar. */
+    var mainInputMode: MainInputMode
+        get() = enumOr("mainInputMode", MainInputMode.DIRECT)
+        set(v) = putString("mainInputMode", v.name)
     var volumeUpAction: VolumeAction
         get() = volumeAction("volumeUpAction"); set(v) = putString("volumeUpAction", v.name)
     var volumeDownAction: VolumeAction
