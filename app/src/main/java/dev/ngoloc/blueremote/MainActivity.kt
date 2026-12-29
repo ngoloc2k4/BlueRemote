@@ -93,7 +93,17 @@ class MainActivity : AppCompatActivity() {
     private var reconnectAttempt = 0
     private var reconnectTarget: String? = null
     private var userDisconnected = false
-    private val reconnectRunnable = Runnable { attemptReconnect() }
+    private var reconnectScheduled = false
+    private val reconnectRunnable = Runnable {
+        reconnectScheduled = false
+        attemptReconnect()
+    }
+
+    private fun scheduleReconnect(delayMs: Long = 0) {
+        mainHandler.removeCallbacks(reconnectRunnable)
+        reconnectScheduled = true
+        mainHandler.postDelayed(reconnectRunnable, delayMs)
+    }
     // Setup-remote-device flow state.
     private enum class SetupMode { OPTIONS, SEARCH, HIDDEN }
     private var setupMode = SetupMode.OPTIONS
@@ -917,13 +927,11 @@ class MainActivity : AppCompatActivity() {
                 reconnectPhase == ReconnectPhase.EXHAUSTED -> {
                 reconnectAttempt = 0
                 reconnectPhase = ReconnectPhase.WAITING
-                mainHandler.removeCallbacks(reconnectRunnable)
-                mainHandler.post(reconnectRunnable)
+                scheduleReconnect()
             }
             reconnectPhase == ReconnectPhase.WAITING -> {
                 // Touch during the backoff wait attempts right now.
-                mainHandler.removeCallbacks(reconnectRunnable)
-                mainHandler.post(reconnectRunnable)
+                scheduleReconnect()
             }
             else -> Unit // An attempt is already in flight; never storm.
         }
@@ -979,14 +987,14 @@ class MainActivity : AppCompatActivity() {
             reconnectPhase = ReconnectPhase.EXHAUSTED
         } else {
             reconnectPhase = ReconnectPhase.WAITING
-            mainHandler.removeCallbacks(reconnectRunnable)
-            mainHandler.postDelayed(reconnectRunnable, delay)
+            scheduleReconnect(delay)
         }
         renderStatus(remote?.status ?: "Không kết nối được thiết bị đã chọn")
     }
 
     private fun cancelReconnect() {
         mainHandler.removeCallbacks(reconnectRunnable)
+        reconnectScheduled = false
         reconnectPhase = ReconnectPhase.IDLE
         reconnectAttempt = 0
     }
@@ -1024,11 +1032,10 @@ class MainActivity : AppCompatActivity() {
             onReconnectAttemptFailed()
             return // onReconnectAttemptFailed re-renders with the new phase.
         } else if (reconnectPhase == ReconnectPhase.WAITING && service?.isRegistered == true &&
-            service.pendingAddress == null && !userDisconnected &&
-            !mainHandler.hasCallbacks(reconnectRunnable)
+            service.pendingAddress == null && !userDisconnected && !reconnectScheduled
         ) {
             // HID finished registering while we waited: attempt now.
-            mainHandler.post(reconnectRunnable)
+            scheduleReconnect()
         } else if (reconnectPhase == ReconnectPhase.IDLE && !userDisconnected &&
             service?.isRegistered == true && service.pendingAddress == null &&
             getSharedPreferences("ui", MODE_PRIVATE).getString("lastDeviceAddress", null) != null
