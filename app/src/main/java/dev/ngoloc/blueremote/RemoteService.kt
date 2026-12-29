@@ -47,8 +47,12 @@ class RemoteService : Service(), RemoteInput {
     var onTransfer: ((Transfer) -> Unit)? = null
     val connected get() = host != null
     val hostName get() = host?.let { it.name ?: it.address }
+    val hostAddress get() = host?.address
     val pendingName get() = pending?.let { it.name ?: it.address }
+    val pendingAddress get() = pending?.address
     val isRegistered get() = registered
+    /** Consumer keys need the combined profile and report protocol on the host. */
+    val consumerReady get() = connected && profile == HidReports.Profile.COMBINED && !bootProtocol
     fun disconnect() { release(); host?.let { hid?.disconnect(it) } }
     private fun progress(state: String) {
         transfer = transfer.copy(done = transfer.total - keys.remainingReports, state = state)
