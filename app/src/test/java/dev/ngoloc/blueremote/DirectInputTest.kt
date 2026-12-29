@@ -18,10 +18,12 @@ class DirectInputTest {
     @Test fun identicalIsEmpty() {
         assertTrue(DirectDiff.between("same", "same").isEmpty)
     }
-    @Test fun telexWaitsForWordDelimiter() {
-        assertEquals("", DirectDiff.flushable("tiếng", telex = true))
-        assertEquals("tiếng ", DirectDiff.flushable("tiếng việt", telex = true))
-        assertEquals("tiếng việt", DirectDiff.flushable("tiếng việt", telex = false))
+    @Test fun directFlushesEverythingImmediatelyRaw() {
+        // Plain Bluetooth keyboard: no Telex word-boundary waiting, the
+        // host's own input engine composes. Partial words go out as typed.
+        assertEquals("tieengs", DirectDiff.flushable("tieengs"))
+        assertEquals("tiếng việt", DirectDiff.flushable("tiếng việt"))
+        assertEquals("", DirectDiff.flushable(""))
     }
     @Test fun modeLabelsMatchReferencePill() {
         assertEquals("Direct", MainInputMode.DIRECT.label)

@@ -666,13 +666,16 @@ class MainActivity : AppCompatActivity() {
         if (selection >= 0) inputEdit.setSelection(selection.coerceAtMost(inputEdit.text.length))
     }
 
-    /** Globe: English US <-> Vietnamese Telex, same setting as Settings. */
+    /**
+     * Globe: English US <-> Vietnamese Telex, same setting as Settings.
+     * Applies to Compose (send whole chunk) only — Direct always sends raw
+     * keystrokes and leaves composing to the host's input engine.
+     */
     private fun toggleInputLanguage() {
         settings.keyboardLanguage = if (settings.telex) KeyboardLanguage.ENGLISH_US
             else KeyboardLanguage.VIETNAMESE_TELEX
         keyboard.setTelex(settings.telex); pcPanel.setTelex(settings.telex)
-        Toast.makeText(this, settings.keyboardLanguage.label, Toast.LENGTH_SHORT).show()
-        flushDirect()
+        Toast.makeText(this, settings.keyboardLanguage.label + " (Compose)", Toast.LENGTH_SHORT).show()
     }
 
     private fun inputClipboard() {
@@ -692,7 +695,7 @@ class MainActivity : AppCompatActivity() {
             if (remote?.connected != true) { kickReconnect(); return }
             if (clip.contains('\n')) {
                 // Multi-line clipboard sends as one chunk; field starts fresh.
-                val result = remote?.text(clip, settings.telex)
+                val result = remote?.text(clip, telex = false) // Direct clipboard: raw, host engine composes
                 Toast.makeText(this, result?.message ?: "Chưa kết nối", Toast.LENGTH_SHORT).show()
                 if (result?.queued == true) {
                     clearingInput = true; inputEdit.text.clear(); clearingInput = false
@@ -716,7 +719,7 @@ class MainActivity : AppCompatActivity() {
                 // field starts a fresh line so diffs stay exact.
                 if (remote?.connected != true) { kickReconnect(); return }
                 val pending = DirectDiff.between(directSent, inputEdit.text.toString())
-                val result = remote?.directEdit(pending.backspaces, pending.suffix + "\n", settings.telex)
+                val result = remote?.directEdit(pending.backspaces, pending.suffix + "\n")
                 if (result?.queued == true) {
                     clearingInput = true; inputEdit.text.clear(); clearingInput = false
                     directSent = ""
@@ -742,9 +745,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Direct: mirror the field on the host. Waits for IME composition to
-     * settle, diffs against what was sent (autocorrect-safe), defers while
-     * a previous chunk is still playing, and never advances past a failure.
+     * Direct: mirror the field on the host as raw keystrokes, immediately —
+     * a plain Bluetooth keyboard; the host's engine composes (Telex etc.).
+     * Waits only for the phone IME's own composition span to settle, diffs
+     * against what was sent (autocorrect-safe), defers while a previous
+     * chunk is still playing, and never advances past a failure.
      */
     private fun flushDirect() {
         if (!::inputEdit.isInitialized) return
@@ -753,7 +758,7 @@ class MainActivity : AppCompatActivity() {
         if (directBlockedFor == current) return
         if (android.view.inputmethod.BaseInputConnection
                 .getComposingSpanStart(inputEdit.text) >= 0) return
-        val target = DirectDiff.flushable(current, settings.telex)
+        val target = DirectDiff.flushable(current)
         val edit = DirectDiff.between(directSent, target)
         if (edit.isEmpty) {
             if (pendingDirectEnter && remote?.connected == true &&
@@ -764,7 +769,7 @@ class MainActivity : AppCompatActivity() {
         }
         val service = remote
         if (service?.connected != true) return // typing already kicked reconnect
-        val result = service.directEdit(edit.backspaces, edit.suffix, settings.telex)
+        val result = service.directEdit(edit.backspaces, edit.suffix)
         when {
             result.queued -> directSent = target
             result.message == "Đang gửi" -> {

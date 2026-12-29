@@ -334,13 +334,15 @@ class RemoteService : Service(), RemoteInput {
     /**
      * Direct-mode edit queued atomically: [backspaces] deletes, then the new
      * suffix, so autocorrect rewrites land in order at the slow-send pace.
+     * Always raw HID exactly as typed — no Telex/language conversion; the
+     * host's own input engine composes, like a plain Bluetooth keyboard.
      */
-    fun directEdit(backspaces: Int, suffix: String, telex: Boolean): SendResult {
+    fun directEdit(backspaces: Int, suffix: String): SendResult {
         if (profile == HidReports.Profile.MOUSE) return SendResult(false, "Profile chỉ chuột không gửi bàn phím")
         if (host == null) return SendResult(false, "Chưa kết nối")
         if (keys.busy) return SendResult(false, "Đang gửi")
         return try {
-            val strokes = List(backspaces) { KeyStroke(42) } + TextEncoder.encode(suffix, telex)
+            val strokes = List(backspaces) { KeyStroke(42) } + TextEncoder.encode(suffix, telex = false)
             if (strokes.isEmpty()) return SendResult(true, "")
             if (keys.add(strokes)) {
                 transfer = Transfer(0, strokes.size * 2, "Đang phát phím"); onTransfer?.invoke(transfer)
