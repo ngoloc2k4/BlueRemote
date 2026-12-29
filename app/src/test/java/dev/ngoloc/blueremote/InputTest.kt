@@ -42,6 +42,13 @@ class InputTest {
         assertEquals("Tieengs Vieetj: Ddawng, dduwowngf!", TextEncoder.toTelex("Tiếng Việt: Đăng, đường!"))
         assertEquals(TextEncoder.toTelex("ế"), TextEncoder.toTelex("e\u0302\u0301"))
     }
+    @Test fun directLenientDecomposesVietnameseLayoutCharsToTelexKeys() {
+        // Vietnamese Gboard layout in Direct: composed chars become Telex
+        // keystrokes for the host engine instead of a per-char error.
+        assertEquals(TextEncoder.encode("cos khoong", false), TextEncoder.encodeLenient("có không"))
+        assertEquals(TextEncoder.encode("dduwowjc", false), TextEncoder.encodeLenient("được"))
+        assertEquals(TextEncoder.encode("hello ", false), TextEncoder.encodeLenient("hello 😀"))
+    }
     @Test fun unsupportedTextIsRejectedBeforeSendingAnyKeys() {
         assertThrows(IllegalArgumentException::class.java) { TextEncoder.encode("hello 😀", false) }
     }

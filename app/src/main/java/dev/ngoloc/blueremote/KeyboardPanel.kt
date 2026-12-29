@@ -206,7 +206,7 @@ class KeyboardPanel(
         send.text = if (direct) "Gửi phần còn lại" else "Gửi đoạn văn"
     }
     private fun sendText() {
-        val response = remote()?.text(input.text.toString(), telex = !direct && telex.isChecked)
+        val response = remote()?.text(input.text.toString(), telex = !direct && telex.isChecked, lenient = direct)
         result.text = response?.message ?: "Chưa kết nối"
         field.error = if (response?.queued == true) null else result.text
         if (direct && response?.queued == true) {
@@ -223,7 +223,7 @@ class KeyboardPanel(
             field.error = null
             return
         }
-        val response = remote()?.text(clip, telex = !direct && telex.isChecked)
+        val response = remote()?.text(clip, telex = !direct && telex.isChecked, lenient = direct)
         result.text = if (response == null) "Chưa kết nối — kết nối thiết bị trước khi gửi clipboard."
             else "Clipboard: ${response.message}"
         field.error = if (response?.queued == true) null else result.text
