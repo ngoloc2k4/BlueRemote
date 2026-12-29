@@ -167,7 +167,7 @@ class Stage1UiTest {
         try {
             val activity = controller.get()
             val root = rootOf(activity)
-            allViews(root).filter { it.isShown }.single { it.contentDescription == "Menu" }.performClick()
+            allViews(root).filter { it.isShown && it is android.widget.ImageButton }.single { it.contentDescription == "Menu" }.performClick()
             val drawerTexts = texts(root)
             assertTrue(drawerTexts.containsAll(listOf(
                 "BlueRemote", "Controls", "Mouse / Keyboard", "Multimedia", "PC keyboard",
@@ -180,7 +180,7 @@ class Stage1UiTest {
             assertFalse(drawerTexts.any { it.contains("Code scanner") || it.contains("Custom layout") })
 
             fun openEntry(title: String) {
-                allViews(root).filter { it.isShown }.single { it.contentDescription == "Menu" }.performClick()
+                allViews(root).filter { it.isShown && it is android.widget.ImageButton }.single { it.contentDescription == "Menu" }.performClick()
                 allViews(root).single { it.contentDescription == title }.performClick()
             }
             openEntry("Multimedia")
