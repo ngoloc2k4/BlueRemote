@@ -1,5 +1,9 @@
 # BlueRemote
 
+## Bản 0.12
+
+Thêm kiểm tra và cập nhật ngay trong app: Cài đặt → **Kiểm tra cập nhật**, app cũng tự kiểm tra khi mở (tối đa 6 giờ một lần, chọn **Để sau** thì build đó không nhắc lại). Có bản mới sẽ hiện ghi chú phát hành, bấm **Cập nhật ngay** để tải APK kèm tiến độ (hủy được), app kiểm tra kích thước, SHA-256 khi GitHub cung cấp, tên gói, số build và chữ ký khớp bản đang cài rồi mới mở trình cài đặt hệ thống; lần đầu Android sẽ xin quyền cho phép BlueRemote cài ứng dụng. Tính năng này cần repo ở chế độ public (không dùng token): số build mới nhất lấy từ chuyển hướng `releases/latest`, API GitHub chỉ bổ sung ghi chú/mã kiểm tra khi còn hạn mức. Descriptor không đổi so với 0.11 nên cài đè bình thường, không cần quên ghép đôi lại.
+
 ## Bản 0.11
 
 Giao diện luôn sáng như màn hình mẫu kể cả khi hệ thống để chế độ tối: thanh trên cùng trắng, icon và chữ đen rõ, thanh trạng thái khớp nền. Bỏ dòng trạng thái trùng dưới tên thiết bị, sửa dòng báo "kết nối thiết bị để gửi" còn kẹt khi đã kết nối, bàn phím PC đầy đủ co vừa chiều ngang màn hình không còn phím bị cắt, nút trong Cài đặt đồng bộ kiểu Material. Descriptor không đổi so với 0.10 nên cài đè bình thường, không cần quên ghép đôi lại (chỉ khi nâng từ bản trước 0.10 mới cần).
@@ -63,7 +67,7 @@ Bật debug giữa phiên cũng chụp trạng thái/descriptor hiện tại. `l
 
 App không tự bật phiên khi khôi phục Activity. Bật Cài đặt / Debug → Ghi log, chọn/tạo thư mục `BlueRemote` ở gốc bộ nhớ trong bằng trình chọn thư mục Android. Quyền được lưu cho lần sau. Sau khi tái hiện lỗi, bấm Xuất log để ghi `/storage/emulated/0/BlueRemote/BlueRemote-debug.log` nếu chọn đúng thư mục. Log nội bộ giới hạn khoảng 512 KB, xuất ghi đè file cùng tên; không tự xuất liên tục. Log có model, trạng thái kết nối, descriptor, GET_REPORT/SET_PROTOCOL và report chuột; nội dung report bàn phím được che. Không xem `sendReport=true` là bằng chứng máy đích đã thực hiện thao tác. Cần log máy thật để xác định lỗi vuốt thành âm lượng/khóa màn hình.
 
-Repository private nên cần đăng nhập GitHub có quyền truy cập để tải.
+Repository đã chuyển sang public từ 29/12/2026 để tính năng cập nhật trong app tải release không cần token.
 
 ## Bản 0.2
 
