@@ -69,7 +69,8 @@ class KeyboardPanel(
                 if (!pcMode) pcExpanded = false
                 preferences.edit().putString("mode", if (pcMode) "pc" else "compose").apply()
                 clearing = true
-                input.setText(preferences.getString(if (direct) "direct" else "draft", ""))
+                // Direct starts empty and never echoes; only Compose restores its draft.
+                input.setText(if (direct) "" else preferences.getString("draft", ""))
                 clearing = false
                 configureMode()
                 if (pcMode) {
@@ -91,7 +92,8 @@ class KeyboardPanel(
         val clipboard = context.action("Gửi clipboard sang máy đích", true, palette.accent) { sendClipboard() }
         if (!pcOnly) view.addView(clipboard)
         val restore = context.action("Khôi phục phần gõ trực tiếp vừa xếp hàng", true, palette.accent) {
-            if (input.text.isNotEmpty()) result.text = "Ô nhập đang có nội dung. Sao chép/cất nội dung trước khi khôi phục."
+            if (direct) result.text = "Chuyển sang Soạn & gửi để khôi phục và xem lại nội dung."
+            else if (input.text.isNotEmpty()) result.text = "Ô nhập đang có nội dung. Sao chép/cất nội dung trước khi khôi phục."
             else {
                 directArmed = false
                 clearing = true
@@ -109,7 +111,9 @@ class KeyboardPanel(
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(text: Editable) {
-                preferences.edit().putString(if (direct) "direct" else "draft", text.toString()).apply()
+                // Compose draft is kept; Direct text is never stored or shown again.
+                if (!direct) preferences.edit().putString("draft", text.toString()).apply()
+                else preferences.edit().remove("direct").apply()
                 if (!clearing) { directArmed = true; input.post { flushDirect() } }
             }
         })
@@ -194,7 +198,9 @@ class KeyboardPanel(
         // PC mode already shows the full keyboard, so the expand toggle only applies to the text modes.
         expandButton?.visibility = if (pcMode) android.view.View.GONE else android.view.View.VISIBLE
         expandButton?.text = if (pcExpanded) "Ẩn bàn phím PC đầy đủ" else "Hiện bàn phím PC đầy đủ"
-        modeHint.text = if (direct) "Gõ trực tiếp như bàn phím Bluetooth thường: phím gửi ngay nguyên văn, bộ gõ trên máy đích tự xử lý (Telex…). Backspace khi ô trống xóa trên máy đích."
+        input.echoHidden = direct
+        field.hint = if (direct) "Gõ là gửi ngay (không hiện lại)" else "Nội dung gửi đến máy đích"
+        modeHint.text = if (direct) "Gõ trực tiếp như bàn phím Bluetooth thường: phím gửi ngay nguyên văn, không hiện lại trong ô, bộ gõ trên máy đích tự xử lý (Telex…). Backspace khi ô trống xóa trên máy đích."
             else if (pcMode) "Phím PC gửi trực tiếp đến máy đích. Ctrl/Shift/Alt/Win dùng cho phím tiếp theo."
             else "Soạn hoặc dán, sửa rồi nhấn Gửi. Không tự gửi. Bản nháp luôn được giữ để khôi phục."
         send.text = if (direct) "Gửi phần còn lại" else "Gửi đoạn văn"
