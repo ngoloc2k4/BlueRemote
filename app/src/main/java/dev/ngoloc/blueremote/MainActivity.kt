@@ -14,6 +14,9 @@ import android.os.*
 import android.view.Gravity
 import android.view.View
 import android.widget.*
+import java.io.File
+import java.util.concurrent.CancellationException
+import java.util.concurrent.Executors
 
 /**
  * Mouse/Keyboard screen matching Lộc's reference screenshot: top bar with device
@@ -39,6 +42,25 @@ class MainActivity : AppCompatActivity() {
     private lateinit var keyboardScroll: ScrollView
     private lateinit var wheel: ScrollWheel
     private var showingKeyboard = false
+    private var updateChecking = false
+    private var awaitingInstallPermission = false
+    private var updateDialog: androidx.appcompat.app.AlertDialog? = null
+    private val progressHandler = Handler(Looper.getMainLooper())
+
+    private class DownloadState(val release: ReleaseInfo) {
+        @Volatile var downloaded = 0L
+        @Volatile var total = 0L
+        @Volatile var cancelled = false
+        @Volatile var done = false
+        @Volatile var error: String? = null
+        @Volatile var file: File? = null
+    }
+
+    private companion object {
+        val updateExecutor = Executors.newSingleThreadExecutor()
+        @Volatile var downloadState: DownloadState? = null
+        @Volatile var installerLaunchedBuild = -1
+    }
     private val wide get() = resources.configuration.screenWidthDp >= 600
     private val debug by lazy { DebugLog(this) }
     private val connection = object : ServiceConnection {
@@ -117,6 +139,7 @@ class MainActivity : AppCompatActivity() {
 
         if (Build.VERSION.SDK_INT < 28) {
             deviceSubtitle.text = "Android 8 chưa có API Bluetooth HID Device. Cần Android 9+ trên điện thoại làm remote."
+            updateOnLaunch()
             return
         }
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -236,6 +259,7 @@ class MainActivity : AppCompatActivity() {
         }
         renderStatus("Chưa kết nối")
         debug.write("activity created Android=${Build.VERSION.SDK_INT} model=${Build.MANUFACTURER}/${Build.MODEL}")
+        updateOnLaunch()
     }
 
     private fun notConnected() { renderStatus("Chưa kết nối") }
@@ -417,11 +441,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun settings() {
-        if (Build.VERSION.SDK_INT < 28) return
         val panel = column().apply { setPadding(dp(24), dp(16), dp(24), dp(16)) }
         val info = packageManager.getPackageInfo(packageName, 0)
         val build = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
         panel.addView(label("BlueRemote ${info.versionName} (build $build)"))
+        lateinit var settingsDialog: androidx.appcompat.app.AlertDialog
+        panel.addView(action("Kiểm tra cập nhật", true) {
+            settingsDialog.dismiss(); checkUpdate(manual = true)
+        })
+        if (Build.VERSION.SDK_INT < 28) {
+            settingsDialog = MaterialAlertDialogBuilder(this).setTitle("Cài đặt")
+                .setView(ScrollView(this).apply { addView(panel) })
+                .setPositiveButton("Đóng", null).show()
+            return
+        }
         panel.addView(com.google.android.material.materialswitch.MaterialSwitch(this).apply {
             text = "Đảo chiều cuộn (con lăn và hai ngón)"; setTextColor(0xFF1B1B1B.toInt())
             isChecked = getSharedPreferences("ui", MODE_PRIVATE).getBoolean("reverseScroll", false)
@@ -465,7 +498,7 @@ class MainActivity : AppCompatActivity() {
         })
         panel.addView(action("Xuất log", true) { Toast.makeText(this@MainActivity, debug.export(), Toast.LENGTH_LONG).show() })
         panel.addView(action("Dừng phiên Bluetooth", true) { stopSession() })
-        MaterialAlertDialogBuilder(this).setTitle("Cài đặt").setView(ScrollView(this).apply { addView(panel) }).setPositiveButton("Đóng", null).show()
+        settingsDialog = MaterialAlertDialogBuilder(this).setTitle("Cài đặt").setView(ScrollView(this).apply { addView(panel) }).setPositiveButton("Đóng", null).show()
     }
 
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
@@ -490,10 +523,243 @@ class MainActivity : AppCompatActivity() {
         remote = null; stopService(Intent(this, RemoteService::class.java)); renderStatus("Phiên đã dừng")
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (awaitingInstallPermission && packageManager.canRequestPackageInstalls()) {
+            awaitingInstallPermission = false
+            pendingInstallFile()?.let { installNow(it) }
+        }
+    }
+
     override fun onPause() { remote?.release(); super.onPause() }
     override fun onDestroy() {
+        progressHandler.removeCallbacksAndMessages(null)
+        updateDialog?.dismiss(); updateDialog = null
         remote?.onStatus = null; remote?.onRelease = null; remote?.onTransfer = null
         if (bound) unbindService(connection)
         super.onDestroy()
+    }
+
+    // ---- In-app update (public GitHub Releases, no token) ----
+
+    private fun updatePrefs() = getSharedPreferences("update", MODE_PRIVATE)
+
+    private fun currentBuild(): Int {
+        val info = packageManager.getPackageInfo(packageName, 0)
+        return if (Build.VERSION.SDK_INT >= 28) info.longVersionCode.toInt()
+        else @Suppress("DEPRECATION") info.versionCode
+    }
+
+    private fun updateOnLaunch() {
+        // A download from before rotation/process recreation takes precedence,
+        // then an already-downloaded update, then the throttled auto-check.
+        downloadState?.let { if (!it.done) { showDownloadProgress(it); return } }
+        val pending = pendingInstallFile()
+        if (pending != null) {
+            val pendingBuild = updatePrefs().getInt("pendingBuild", -1)
+            if (pendingBuild > currentBuild() && installerLaunchedBuild != pendingBuild) {
+                showPendingInstallDialog(pending, pendingBuild); return
+            }
+            if (pendingBuild <= currentBuild()) clearPendingInstall()
+        }
+        // Debug builds (incl. Robolectric tests) never auto-check; manual check still works.
+        if (BuildConfig.DEBUG) return
+        val now = System.currentTimeMillis()
+        if (UpdateCheck.shouldAutoCheck(now, updatePrefs().getLong("lastCheckMs", 0))) {
+            checkUpdate(manual = false)
+        }
+    }
+
+    private fun checkUpdate(manual: Boolean) {
+        if (updateChecking || isFinishing || isDestroyed) return
+        updateChecking = true
+        updatePrefs().edit().putLong("lastCheckMs", System.currentTimeMillis()).apply()
+        val progress = if (manual) showBusyDialog("Đang kiểm tra cập nhật…") else null
+        updateExecutor.execute {
+            val result = runCatching { Updater.checkLatest() }
+            runOnUiThread {
+                updateChecking = false
+                progress?.dismiss()
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                result.fold(
+                    onSuccess = { release ->
+                        val skipped = updatePrefs().getInt("skippedBuild", -1)
+                        when (UpdateCheck.decide(release.build, currentBuild(), skipped, manual)) {
+                            UpdateDecision.AVAILABLE -> showUpdateDialog(release)
+                            UpdateDecision.UP_TO_DATE -> if (manual) showMessage(
+                                "Đã là bản mới nhất",
+                                "BlueRemote đang ở build ${currentBuild()}, không có bản mới hơn."
+                            )
+                            UpdateDecision.SKIPPED -> Unit // User chose "Để sau" for this build.
+                        }
+                    },
+                    onFailure = { error ->
+                        if (manual) showMessage("Không kiểm tra được cập nhật", error.message ?: "Lỗi không rõ")
+                        else debug.write("auto update check failed: ${error.message}")
+                    }
+                )
+            }
+        }
+    }
+
+    private fun showUpdateDialog(release: ReleaseInfo) {
+        if (isFinishing || isDestroyed) return
+        val version = release.versionName?.let { " $it" } ?: ""
+        val panel = column().apply { setPadding(dp(24), dp(8), dp(24), 0) }
+        panel.addView(label("BlueRemote$version (build ${release.build}) đã sẵn sàng. " +
+            "Bản đang dùng: build ${currentBuild()}."))
+        if (release.notes.isNotBlank()) {
+            val notes = TextView(this).apply {
+                text = release.notes; textSize = 14f; setTextColor(0xFF334155.toInt())
+            }
+            panel.addView(ScrollView(this).apply { addView(notes) },
+                LinearLayout.LayoutParams(-1, dp(220)))
+        }
+        fun later() = updatePrefs().edit().putInt("skippedBuild", release.build).apply()
+        updateDialog = MaterialAlertDialogBuilder(this)
+            .setTitle("Có bản cập nhật mới")
+            .setView(panel)
+            .setPositiveButton("Cập nhật ngay") { _, _ -> startDownload(release) }
+            .setNegativeButton("Để sau") { _, _ -> later() }
+            .setOnCancelListener { later() }
+            .show()
+    }
+
+    private fun startDownload(release: ReleaseInfo) {
+        downloadState?.let { if (!it.done) { showDownloadProgress(it); return } }
+        val state = DownloadState(release)
+        downloadState = state
+        showDownloadProgress(state)
+        updateExecutor.execute {
+            val dir = File(cacheDir, "updates").apply { mkdirs() }
+            dir.listFiles()?.forEach { it.delete() } // Drop stale partials/old builds.
+            val part = File(dir, "BlueRemote-build${release.build}.apk.part")
+            val destination = File(dir, "BlueRemote-build${release.build}.apk")
+            try {
+                Updater.download(release, part, { state.cancelled }) { downloaded, total ->
+                    state.downloaded = downloaded; state.total = total
+                }
+                val problem = Updater.verify(this, part, release, currentBuild())
+                if (problem != null) throw UpdateException(problem)
+                if (!part.renameTo(destination)) throw UpdateException("Không lưu được file cập nhật")
+                updatePrefs().edit()
+                    .putString("pendingPath", destination.absolutePath)
+                    .putInt("pendingBuild", release.build).apply()
+                state.file = destination
+            } catch (error: CancellationException) {
+                part.delete()
+            } catch (error: Exception) {
+                part.delete()
+                state.error = error.message ?: "Tải cập nhật thất bại"
+            } finally {
+                state.done = true
+            }
+        }
+    }
+
+    private fun showDownloadProgress(state: DownloadState) {
+        if (isFinishing || isDestroyed) return
+        val panel = column().apply { setPadding(dp(24), dp(16), dp(24), dp(8)) }
+        val status = label("Đang tải bản cập nhật build ${state.release.build}…")
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100; isIndeterminate = true
+        }
+        panel.addView(status); panel.addView(bar)
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle("Đang cập nhật")
+            .setView(panel)
+            .setCancelable(false)
+            .setNegativeButton("Hủy tải") { _, _ -> state.cancelled = true }
+            .show()
+        updateDialog = dialog
+        fun megabytes(bytes: Long) = String.format(java.util.Locale.US, "%.1f MB", bytes / 1_000_000.0)
+        val tick = object : Runnable {
+            override fun run() {
+                if (isFinishing || isDestroyed || !dialog.isShowing) return
+                if (state.done) {
+                    dialog.dismiss()
+                    if (downloadState === state) downloadState = null
+                    when {
+                        state.cancelled -> Toast.makeText(
+                            this@MainActivity, "Đã hủy tải cập nhật", Toast.LENGTH_SHORT).show()
+                        state.error != null -> showMessage("Không cập nhật được", state.error!!)
+                        state.file != null -> installNow(state.file!!)
+                    }
+                    return
+                }
+                if (state.total > 0) {
+                    bar.isIndeterminate = false
+                    bar.progress = (state.downloaded * 100 / state.total).toInt()
+                    status.text = "Đang tải build ${state.release.build}: " +
+                        "${megabytes(state.downloaded)} / ${megabytes(state.total)} (${bar.progress}%)"
+                }
+                progressHandler.postDelayed(this, 250)
+            }
+        }
+        progressHandler.post(tick)
+    }
+
+    private fun showPendingInstallDialog(file: File, build: Int) {
+        if (isFinishing || isDestroyed) return
+        updateDialog = MaterialAlertDialogBuilder(this)
+            .setTitle("Bản cập nhật đã tải sẵn")
+            .setMessage("BlueRemote build $build đã tải xong và kiểm tra đạt. Cài ngay?")
+            .setPositiveButton("Cập nhật ngay") { _, _ -> installNow(file) }
+            .setNegativeButton("Để sau") { _, _ ->
+                updatePrefs().edit().putInt("skippedBuild", build).apply()
+                clearPendingInstall()
+            }
+            .show()
+    }
+
+    private fun installNow(file: File) {
+        if (isFinishing || isDestroyed) return
+        if (!packageManager.canRequestPackageInstalls()) {
+            awaitingInstallPermission = true
+            updateDialog = MaterialAlertDialogBuilder(this)
+                .setTitle("Cần quyền cài ứng dụng")
+                .setMessage("Android cần Lộc cho phép BlueRemote cài ứng dụng từ nguồn này. " +
+                    "Bật quyền ở màn hình tiếp theo rồi quay lại, app sẽ cài tiếp bản đã tải.")
+                .setPositiveButton("Mở cài đặt") { _, _ ->
+                    startActivity(Updater.unknownSourcesIntent(this))
+                }
+                .setNegativeButton("Để sau") { _, _ -> awaitingInstallPermission = false }
+                .show()
+            return
+        }
+        installerLaunchedBuild = updatePrefs().getInt("pendingBuild", -1)
+        try {
+            startActivity(Updater.installIntent(this, file))
+        } catch (error: Exception) {
+            showMessage("Không mở được trình cài đặt", error.message ?: "Lỗi không rõ")
+        }
+    }
+
+    private fun pendingInstallFile(): File? {
+        val path = updatePrefs().getString("pendingPath", null) ?: return null
+        return File(path).takeIf { it.isFile }
+    }
+
+    private fun clearPendingInstall() {
+        pendingInstallFile()?.delete()
+        updatePrefs().edit().remove("pendingPath").remove("pendingBuild").apply()
+    }
+
+    private fun showBusyDialog(message: String): androidx.appcompat.app.AlertDialog {
+        val panel = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(24), dp(20), dp(24), dp(20))
+            addView(ProgressBar(this@MainActivity))
+            addView(label(message).apply { setPadding(dp(16), 0, 0, 0) })
+        }
+        return MaterialAlertDialogBuilder(this).setView(panel).setCancelable(false).show()
+            .also { updateDialog = it }
+    }
+
+    private fun showMessage(title: String, message: String) {
+        if (isFinishing || isDestroyed) return
+        updateDialog = MaterialAlertDialogBuilder(this)
+            .setTitle(title).setMessage(message)
+            .setPositiveButton("Đóng", null).show()
     }
 }

@@ -84,6 +84,19 @@ class RemoteUiTest {
             assertTrue(texts.any { it.startsWith("Đã kết nối") })
         } finally { controller.pause().stop().destroy() }
     }
+    @Test fun settingsShowsCheckUpdateButton() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            val root = activity.findViewById<android.widget.FrameLayout>(android.R.id.content).getChildAt(0)
+            allViews(root).single { it.contentDescription == "Cài đặt" }.performClick()
+            val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+            assertNotNull(dialog)
+            val buttons = allViews(dialog.window!!.decorView).filterIsInstance<Button>()
+                .map { it.text.toString() }
+            assertTrue(buttons.contains("Kiểm tra cập nhật"))
+        } finally { controller.pause().stop().destroy() }
+    }
     @Test fun pcModeIsRestoredWhenPanelIsRecreated() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         try {
