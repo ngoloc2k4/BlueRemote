@@ -10,7 +10,8 @@ import android.os.*
 class RemoteService : Service(), RemoteInput {
     companion object {
         var running = false; private set
-        const val ACTION_STOP = "dev.ngoloc.blueremote.STOP_SESSION"
+        const val ACTION_DISCONNECT = "dev.ngoloc.blueremote.DISCONNECT"
+        const val ACTION_CLOSE = "dev.ngoloc.blueremote.CLOSE_APP"
     }
     private var foregroundStarted = false
     inner class LocalBinder : Binder() { val service get() = this@RemoteService }
@@ -57,7 +58,44 @@ class RemoteService : Service(), RemoteInput {
     val isRegistered get() = registered
     /** Consumer keys need the combined profile and report protocol on the host. */
     val consumerReady get() = connected && profile == HidReports.Profile.COMBINED && !bootProtocol
-    fun disconnect() { release(); host?.let { hid?.disconnect(it) }; updateNotification() }
+    /**
+     * Explicit disconnect (UI or notification) suppresses auto-reconnect
+     * until the user explicitly connects again; the activity's retry loop
+     * checks this so a notification Disconnect is never resurrected.
+     */
+    var suppressAutoReconnect = false; private set
+    var onUserDisconnect: (() -> Unit)? = null
+    var onCloseApp: (() -> Unit)? = null
+    fun allowAutoReconnect() { suppressAutoReconnect = false }
+    fun disconnect() {
+        suppressAutoReconnect = true
+        release()
+        val targets = listOfNotNull(host, pending).distinct()
+        if (targets.isEmpty()) { updateNotification(); return }
+        val accepted = targets.map { hid?.disconnect(it) == true }
+        // If Bluetooth refused every disconnect there will be no callback to
+        // clear state; clear it here so input/session do not zombie.
+        if (accepted.none { it }) { host = null; pending = null }
+        updateNotification()
+    }
+    private fun disconnectFromNotification() {
+        onUserDisconnect?.invoke() // Cancel activity retries immediately.
+        disconnect()
+        update("Đã ngắt kết nối")
+    }
+    /** Quick close: drop the host, remove notification, finish UI, stop service. */
+    private fun closeApp() {
+        suppressAutoReconnect = true
+        onUserDisconnect?.invoke()
+        release()
+        listOfNotNull(host, pending).distinct().forEach { hid?.disconnect(it) }
+        host = null; pending = null
+        foregroundStarted = false
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        getSystemService(NotificationManager::class.java).cancel(1)
+        onCloseApp?.invoke()
+        stopSelf()
+    }
     private fun progress(state: String) {
         transfer = transfer.copy(done = transfer.total - keys.remainingReports, state = state)
         onTransfer?.invoke(transfer)
@@ -90,6 +128,7 @@ class RemoteService : Service(), RemoteInput {
         val name = hostName ?: pendingName
             ?: getSharedPreferences("ui", MODE_PRIVATE).getString("lastDeviceName", null)
         val state = when {
+            suppressAutoReconnect -> "disconnected" // User intent, even while BT teardown finishes.
             host != null -> "connected"
             pending != null -> "connecting"
             else -> "disconnected"
@@ -100,19 +139,25 @@ class RemoteService : Service(), RemoteInput {
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val stop = PendingIntent.getService(
-            this, 1, Intent(this, RemoteService::class.java).setAction(ACTION_STOP),
+        fun actionIntent(code: Int, action: String) = PendingIntent.getService(
+            this, code, Intent(this, RemoteService::class.java).setAction(action),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val notification = Notification.Builder(this, "remote")
+        val builder = Notification.Builder(this, "remote")
             .setContentTitle(NotificationText.title(name, state))
             .setContentText(NotificationText.TEXT)
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .addAction(Notification.Action.Builder(null, "Stop", stop).build())
-            .build()
+        for (label in NotificationText.actions(state)) {
+            val action = if (label == "Disconnect") ACTION_DISCONNECT else ACTION_CLOSE
+            val code = if (label == "Disconnect") 1 else 2
+            builder.addAction(
+                Notification.Action.Builder(null, label, actionIntent(code, action)).build()
+            )
+        }
+        val notification = builder.build()
         getSystemService(NotificationManager::class.java).notify(1, notification)
     }
 
@@ -134,6 +179,7 @@ class RemoteService : Service(), RemoteInput {
                         update("Đã từ chối thiết bị thứ hai; vẫn kết nối: ${host?.name ?: host?.address}")
                     }
                     else -> {
+                        suppressAutoReconnect = false
                         bootProtocol = false
                         host = device; pending = null; buttons = 0; release(); debugSnapshot()
                         update("Đã kết nối: ${device.name ?: device.address}")
@@ -208,12 +254,16 @@ class RemoteService : Service(), RemoteInput {
         if (adapter?.getProfileProxy(this, listener, BluetoothProfile.HID_DEVICE) != true) update("Thiết bị không cung cấp HID profile")
     }
     override fun onStartCommand(intent: Intent?, flags: Int, id: Int): Int {
-        if (intent?.action == ACTION_STOP) stopSelf()
+        when (intent?.action) {
+            ACTION_DISCONNECT -> disconnectFromNotification()
+            ACTION_CLOSE -> closeApp()
+        }
         return START_NOT_STICKY
     }
     override fun onBind(intent: Intent) = LocalBinder()
     fun devices(): List<BluetoothDevice> = adapter?.bondedDevices?.toList().orEmpty().sortedBy { it.name ?: it.address }
     fun connect(device: BluetoothDevice) {
+        suppressAutoReconnect = false // Explicit connect re-arms auto-reconnect.
         if (!registered) { update("HID chưa sẵn sàng"); return }
         if (host != null) { update("Ngắt kết nối máy hiện tại trước khi đổi thiết bị"); return }
         if (pending != null) { update("Đang kết nối thiết bị đã chọn; chờ hoặc dừng phiên để chọn lại"); return }
@@ -308,6 +358,9 @@ class RemoteService : Service(), RemoteInput {
     override fun onDestroy() {
         destroyed = true
         running = false
+        foregroundStarted = false
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        getSystemService(NotificationManager::class.java).cancel(1)
         handler.removeCallbacksAndMessages(null)
         release(); host?.let { hid?.disconnect(it) }; hid?.unregisterApp()
         hid?.let { adapter?.closeProfileProxy(BluetoothProfile.HID_DEVICE, it) }

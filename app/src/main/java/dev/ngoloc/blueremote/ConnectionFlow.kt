@@ -93,4 +93,9 @@ object NotificationText {
 
     fun title(deviceName: String?, state: String): String =
         if (deviceName.isNullOrBlank()) "BlueRemote" else "$deviceName $state"
+
+    /** Quick actions: Disconnect only while connected/connecting; Close app always. */
+    fun actions(state: String): List<String> =
+        if (state == "disconnected") listOf("Close app")
+        else listOf("Disconnect", "Close app")
 }

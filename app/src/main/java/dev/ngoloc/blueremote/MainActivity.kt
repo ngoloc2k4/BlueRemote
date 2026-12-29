@@ -154,9 +154,16 @@ class MainActivity : AppCompatActivity() {
             remote?.onRelease = { if (::drag.isInitialized) drag.isChecked = false }
             remote?.onStatus = { renderStatus(it) }
             remote?.onTransfer = { keyboard.showTransfer(it) }
+            // Notification quick actions work without opening the UI.
+            remote?.onUserDisconnect = { userDisconnected = true; cancelReconnect() }
+            remote?.onCloseApp = {
+                userDisconnected = true; cancelReconnect(); stopDiscovery()
+                finishAndRemoveTask()
+            }
             remote?.let { renderStatus(it.status); keyboard.showTransfer(it.transfer) }
         }
         override fun onServiceDisconnected(name: ComponentName) {
+            remote?.onUserDisconnect = null; remote?.onCloseApp = null
             if (bound) unbindService(this)
             bound = false; remote = null
             if (::drag.isInitialized) drag.isChecked = false
@@ -914,6 +921,7 @@ class MainActivity : AppCompatActivity() {
     private fun kickReconnect(restart: Boolean = false) {
         if (Build.VERSION.SDK_INT < 28 || remote?.connected == true) return
         userDisconnected = false
+        remote?.allowAutoReconnect()
         val target = reconnectTarget ?: desiredDeviceAddress
             ?: getSharedPreferences("ui", MODE_PRIVATE).getString("lastDeviceAddress", null)
         if (target == null) {
@@ -1019,10 +1027,17 @@ class MainActivity : AppCompatActivity() {
             desiredDeviceAddress = null
             service.devices().firstOrNull { it.address == desired }?.let { connectTo(it) }
         }
+        // Notification Disconnect/Close wins over auto-reconnect, even if
+        // this activity was recreated after the tap.
+        if (service?.suppressAutoReconnect == true) {
+            userDisconnected = true
+            if (reconnectPhase == ReconnectPhase.WAITING ||
+                reconnectPhase == ReconnectPhase.ATTEMPTING) cancelReconnect()
+        }
         // Auto-reconnect bookkeeping driven by real connection events.
         if (connected) {
             cancelReconnect()
-            userDisconnected = false
+            if (service?.suppressAutoReconnect != true) userDisconnected = false
             reconnectTarget = service?.hostAddress ?: reconnectTarget
         } else if (reconnectPhase == ReconnectPhase.ATTEMPTING &&
             service?.pendingAddress == null &&
@@ -1453,6 +1468,7 @@ class MainActivity : AppCompatActivity() {
         stopDiscovery()
         cancelReconnect()
         userDisconnected = false
+        remote?.allowAutoReconnect()
         reconnectTarget = device.address
         when {
             remote?.hostAddress == device.address -> showScreen(Screen.MOUSE)
@@ -2067,6 +2083,7 @@ class MainActivity : AppCompatActivity() {
         cancelReconnect()
         stopDiscovery()
         remote?.release(); remote?.onStatus = null; remote?.onRelease = null; remote?.onTransfer = null
+        remote?.onUserDisconnect = null; remote?.onCloseApp = null
         if (bound) { unbindService(connection); bound = false }
         remote = null; stopService(Intent(this, RemoteService::class.java)); renderStatus("Phiên đã dừng")
     }
@@ -2103,6 +2120,7 @@ class MainActivity : AppCompatActivity() {
         settingsSheet?.dismiss(); settingsSheet = null
         updateDialog?.dismiss(); updateDialog = null
         remote?.onStatus = null; remote?.onRelease = null; remote?.onTransfer = null
+        remote?.onUserDisconnect = null; remote?.onCloseApp = null
         if (bound) unbindService(connection)
         super.onDestroy()
     }
