@@ -1,8 +1,25 @@
 <resources>
-    <style name="Theme.BlueRemote" parent="Theme.Material3.DayNight.NoActionBar">
+    <!-- Always light, matching the reference screen: system dark mode must not
+         turn the top bar black under dark-tinted icons. -->
+    <style name="Theme.BlueRemote" parent="Theme.Material3.Light.NoActionBar">
         <item name="colorPrimary">#245E91</item>
         <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#D7E3F4</item>
+        <item name="colorOnPrimaryContainer">#102A43</item>
+        <item name="colorSecondaryContainer">#D7E3F4</item>
+        <item name="colorOnSecondaryContainer">#102A43</item>
+        <item name="colorSurface">#FFFFFF</item>
+        <item name="colorOnSurface">#1B1B1B</item>
+        <item name="colorSurfaceVariant">#E8EEF4</item>
+        <item name="colorOnSurfaceVariant">#334155</item>
+        <item name="colorOutline">#64748B</item>
         <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">#FFFFFF</item>
+        <item name="android:statusBarColor">#FFFFFF</item>
         <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:textColorPrimary">#1B1B1B</item>
+        <item name="android:textColorSecondary">#475569</item>
     </style>
 </resources>

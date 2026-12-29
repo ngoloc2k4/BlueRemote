@@ -27,7 +27,6 @@ class MainActivity : AppCompatActivity() {
     private var bound = false
     private lateinit var layout: LinearLayout
     private lateinit var deviceSubtitle: TextView
-    private lateinit var status: TextView
     private lateinit var banner: LinearLayout
     private lateinit var bannerTitle: TextView
     private lateinit var bannerText: TextView
@@ -90,7 +89,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        layout = column().apply { setPadding(dp(8), 0, dp(8), dp(8)) }
+        layout = column().apply { setPadding(dp(8), 0, dp(8), dp(8)); setBackgroundColor(Color.WHITE) }
         layout.setOnApplyWindowInsetsListener { view, insets ->
             view.setPadding(dp(8) + insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
                 dp(8) + insets.systemWindowInsetRight, insets.systemWindowInsetBottom); insets
@@ -102,9 +101,9 @@ class MainActivity : AppCompatActivity() {
         topBar.addView(iconButton(R.drawable.ic_menu, "Menu") { mainMenu() },
             LinearLayout.LayoutParams(dp(48), dp(56)))
         val titles = column()
-        titles.addView(TextView(this).apply { text = "Mouse / Keyboard"; textSize = 20f })
+        titles.addView(TextView(this).apply { text = "Mouse / Keyboard"; textSize = 20f; setTextColor(0xFF1B1B1B.toInt()) })
         deviceSubtitle = TextView(this).apply {
-            textSize = 14f
+            textSize = 14f; setTextColor(0xFF475569.toInt())
             contentDescription = "Chọn thiết bị"
             setOnClickListener { deviceMenu() }
         }
@@ -115,13 +114,6 @@ class MainActivity : AppCompatActivity() {
         topBar.addView(iconButton(R.drawable.ic_settings, "Cài đặt") { settings() },
             LinearLayout.LayoutParams(dp(48), dp(56)))
         layout.addView(topBar)
-
-        status = label("").apply {
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-            visibility = View.GONE
-            setPadding(dp(8), 0, dp(8), dp(4))
-        }
-        layout.addView(status)
 
         if (Build.VERSION.SDK_INT < 28) {
             deviceSubtitle.text = "Android 8 chưa có API Bluetooth HID Device. Cần Android 9+ trên điện thoại làm remote."
@@ -226,7 +218,7 @@ class MainActivity : AppCompatActivity() {
             pill("Menu", grey) { remote?.consumerKey(HidReports.CONSUMER_MENU) ?: notConnected() }
         ), 52)))
         drag = com.google.android.material.materialswitch.MaterialSwitch(this).apply {
-            text = "Giữ chuột để kéo"
+            text = "Giữ chuột để kéo"; setTextColor(0xFF1B1B1B.toInt())
             setOnCheckedChangeListener { _, checked -> remote?.hold(checked); touchpad.doubleTapDrag = !checked }
         }
         controls.addView(mousePane, LinearLayout.LayoutParams(-1, -1))
@@ -259,6 +251,7 @@ class MainActivity : AppCompatActivity() {
     private fun toggleKeyboard() {
         if (Build.VERSION.SDK_INT < 28 || wide) return // Both panes already visible side by side.
         showingKeyboard = !showingKeyboard
+        if (showingKeyboard) keyboard.setConnected(remote?.connected == true)
         mousePane.visibility = if (showingKeyboard) View.GONE else View.VISIBLE
         keyboardScroll.visibility = if (showingKeyboard) View.VISIBLE else View.GONE
         if (!showingKeyboard) {
@@ -361,8 +354,8 @@ class MainActivity : AppCompatActivity() {
             bannerRestart.visibility =
                 if (service != null || bound || RemoteService.running) View.VISIBLE else View.GONE
         }
-        status.text = message
-        status.visibility = if (connected) View.VISIBLE else View.GONE
+        // No permanent status line: the subtitle already shows device + state,
+        // and the banner covers connecting/ready/error while not connected.
         touchpad.isEnabled = connected; drag.isEnabled = connected; wheel.isEnabled = connected
         keyboard.setConnected(connected)
     }
@@ -430,7 +423,7 @@ class MainActivity : AppCompatActivity() {
         val build = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
         panel.addView(label("BlueRemote ${info.versionName} (build $build)"))
         panel.addView(com.google.android.material.materialswitch.MaterialSwitch(this).apply {
-            text = "Đảo chiều cuộn (con lăn và hai ngón)"
+            text = "Đảo chiều cuộn (con lăn và hai ngón)"; setTextColor(0xFF1B1B1B.toInt())
             isChecked = getSharedPreferences("ui", MODE_PRIVATE).getBoolean("reverseScroll", false)
             setOnCheckedChangeListener { _, enabled -> getSharedPreferences("ui", MODE_PRIVATE).edit().putBoolean("reverseScroll", enabled).apply() }
         })
@@ -446,20 +439,18 @@ class MainActivity : AppCompatActivity() {
             }
         })
         panel.addView(com.google.android.material.materialswitch.MaterialSwitch(this).apply {
-            text = "Gửi chậm (60 ms/report)"
+            text = "Gửi chậm (60 ms/report)"; setTextColor(0xFF1B1B1B.toInt())
             isChecked = getSharedPreferences("ui", MODE_PRIVATE).getBoolean("slowSend", false)
             setOnCheckedChangeListener { _, enabled ->
                 getSharedPreferences("ui", MODE_PRIVATE).edit().putBoolean("slowSend", enabled).apply()
                 remote?.keyInterval = if (enabled) 60 else 30
             }
         })
-        panel.addView(Switch(this).apply {
-            text = "Bật ghi log debug"; isChecked = debug.enabled
+        panel.addView(com.google.android.material.materialswitch.MaterialSwitch(this).apply {
+            text = "Bật ghi log debug"; setTextColor(0xFF1B1B1B.toInt()); isChecked = debug.enabled
             setOnCheckedChangeListener { _, enabled -> debug.enabled = enabled; remote?.debugSnapshot() }
         })
-        panel.addView(Button(this).apply {
-            text = "Chọn profile HID"
-            setOnClickListener {
+        panel.addView(action("Chọn profile HID", true) {
                 val profiles = HidReports.Profile.values()
                 MaterialAlertDialogBuilder(this@MainActivity).setTitle("Đổi profile cần quên ghép đôi cả hai máy")
                     .setItems(profiles.map { it.label }.toTypedArray()) { _, index ->
@@ -467,18 +458,12 @@ class MainActivity : AppCompatActivity() {
                         getSharedPreferences("debug", MODE_PRIVATE).edit().putString("profile", profiles[index].name).apply()
                         renderStatus("Đã chọn ${profiles[index].label}. Quên ghép đôi cả hai máy, bấm Connect rồi ghép lại.")
                     }.show()
-            }
         })
-        panel.addView(TextView(this).apply {
-            text = "Bật debug, thử kết nối/vuốt/gõ, sau đó Xuất log. Chọn hoặc tạo thư mục BlueRemote trong Bộ nhớ trong để lưu tại /storage/emulated/0/BlueRemote/. Log không chứa nội dung văn bản/phím gõ."
+        panel.addView(label("Bật debug, thử kết nối/vuốt/gõ, sau đó Xuất log. Chọn hoặc tạo thư mục BlueRemote trong Bộ nhớ trong để lưu tại /storage/emulated/0/BlueRemote/. Log không chứa nội dung văn bản/phím gõ."))
+        panel.addView(action("Chọn thư mục BlueRemote", true) {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), 40)
         })
-        panel.addView(Button(this).apply {
-            text = "Chọn thư mục BlueRemote"
-            setOnClickListener {
-                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), 40)
-            }
-        })
-        panel.addView(Button(this).apply { text = "Xuất log"; setOnClickListener { Toast.makeText(this@MainActivity, debug.export(), Toast.LENGTH_LONG).show() } })
+        panel.addView(action("Xuất log", true) { Toast.makeText(this@MainActivity, debug.export(), Toast.LENGTH_LONG).show() })
         panel.addView(action("Dừng phiên Bluetooth", true) { stopSession() })
         MaterialAlertDialogBuilder(this).setTitle("Cài đặt").setView(ScrollView(this).apply { addView(panel) }).setPositiveButton("Đóng", null).show()
     }

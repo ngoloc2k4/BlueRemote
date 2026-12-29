@@ -1,5 +1,9 @@
 # BlueRemote
 
+## Bản 0.11
+
+Giao diện luôn sáng như màn hình mẫu kể cả khi hệ thống để chế độ tối: thanh trên cùng trắng, icon và chữ đen rõ, thanh trạng thái khớp nền. Bỏ dòng trạng thái trùng dưới tên thiết bị, sửa dòng báo "kết nối thiết bị để gửi" còn kẹt khi đã kết nối, bàn phím PC đầy đủ co vừa chiều ngang màn hình không còn phím bị cắt, nút trong Cài đặt đồng bộ kiểu Material. Descriptor không đổi so với 0.10 nên cài đè bình thường, không cần quên ghép đôi lại (chỉ khi nâng từ bản trước 0.10 mới cần).
+
 ## Bản 0.10
 
 Màn hình **Mouse / Keyboard** theo bố cục app Bluetooth keyboard & mouse phổ biến, tự viết lại trên BlueRemote: thanh trên cùng với chọn thiết bị, banner hồng khi chưa kết nối kèm nút **Connect**, touchpad xanh đậm toàn màn hình với dải cuộn ở mép phải, hai pad click lớn, hàng **Undo / Redo / Copy / Paste** (Ctrl+Z/Y/C/V), mũi tên trái/phải, và **Back / Home / Menu** ở hàng dưới — Back dùng tự do, không khóa, không paywall.

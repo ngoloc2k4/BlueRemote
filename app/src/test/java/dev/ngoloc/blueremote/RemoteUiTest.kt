@@ -28,6 +28,7 @@ class RemoteUiTest {
             assertTrue(texts.contains("Mouse / Keyboard"))
             assertTrue(texts.any { it.endsWith("disconnected ▾") })
             assertTrue(texts.contains("Bluetooth connection failed"))
+            assertFalse(texts.any { it.startsWith("Đã kết nối:") })
             assertTrue(texts.contains("Make sure Bluetooth is enabled on the remote device."))
             val buttons = views.filterIsInstance<Button>().map { it.text.toString() }
             assertTrue(buttons.contains("Connect"))
@@ -68,6 +69,19 @@ class RemoteUiTest {
             modeButton("Soạn & gửi").performClick()
             assertEquals(android.view.View.VISIBLE, field.visibility)
             assertEquals("Bản nháp mới", field.editText!!.text.toString())
+        } finally { controller.pause().stop().destroy() }
+    }
+    @Test fun connectedStateClearsStaleNotConnectedMessage() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val panel = KeyboardPanel(controller.get()) { null }
+            panel.setConnected(false)
+            var texts = allViews(panel.view).filterIsInstance<TextView>().map { it.text.toString() }
+            assertTrue(texts.any { it.startsWith("Kết nối thiết bị để gửi") })
+            panel.setConnected(true)
+            texts = allViews(panel.view).filterIsInstance<TextView>().map { it.text.toString() }
+            assertFalse(texts.any { it.startsWith("Kết nối thiết bị để gửi") })
+            assertTrue(texts.any { it.startsWith("Đã kết nối") })
         } finally { controller.pause().stop().destroy() }
     }
     @Test fun pcModeIsRestoredWhenPanelIsRecreated() {
