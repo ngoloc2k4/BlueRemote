@@ -26,8 +26,8 @@ android {
         unitTests.all {
             // Robolectric fetches its android-all runtime at test time; the
             // default Maven Central host rate-limits CI runners, repo1 does not.
-            systemProperty("robolectric.dependency.repo.id", "repo1")
-            systemProperty("robolectric.dependency.repo.url", "https://repo1.maven.org/maven2")
+            it.systemProperty("robolectric.dependency.repo.id", "repo1")
+            it.systemProperty("robolectric.dependency.repo.url", "https://repo1.maven.org/maven2")
         }
     }
     buildFeatures { buildConfig = true }
