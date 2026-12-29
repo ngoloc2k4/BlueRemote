@@ -5,7 +5,7 @@ import kotlin.math.abs
 import kotlin.math.exp
 
 /** Persisted UI/behaviour settings (Stage 1). Existing keys keep their names. */
-class AppSettings(context: Context) {
+class AppSettings(private val context: Context) {
     private val prefs = context.getSharedPreferences("ui", Context.MODE_PRIVATE)
     private val keyboardPrefs = context.getSharedPreferences("keyboard", Context.MODE_PRIVATE)
 
@@ -51,8 +51,14 @@ class AppSettings(context: Context) {
         get() = bool("reverseScroll", false); set(v) = putBool("reverseScroll", v)
     var scrollMomentum: Boolean
         get() = bool("scrollMomentum", true); set(v) = putBool("scrollMomentum", v)
-    var jiggler: JigglerInterval
-        get() = enumOr("jiggler", JigglerInterval.OFF); set(v) = putString("jiggler", v.name)
+    var jiggler: JigglerMode
+        // Pre-reverse builds stored an interval name; any interval meant "on".
+        get() = when (string("jiggler", JigglerMode.OFF.name)) {
+            JigglerMode.OFF.name, "OFF" -> JigglerMode.OFF
+            JigglerMode.ALWAYS.name -> JigglerMode.ALWAYS
+            else -> JigglerMode.SCREEN_ON
+        }
+        set(v) = putString("jiggler", v.name)
     var penMode: Boolean
         get() = bool("penMode", false); set(v) = putBool("penMode", v)
 
@@ -70,11 +76,17 @@ class AppSettings(context: Context) {
         get() = enumOr("textInputBar", TextInputBarMode.WHEN_KEYBOARD_ACTIVE)
         set(v) = putString("textInputBar", v.name)
     var volumeUpAction: VolumeAction
-        get() = enumOr("volumeUpAction", VolumeAction.DEFAULT)
-        set(v) = putString("volumeUpAction", v.name)
+        get() = volumeAction("volumeUpAction"); set(v) = putString("volumeUpAction", v.name)
     var volumeDownAction: VolumeAction
-        get() = enumOr("volumeDownAction", VolumeAction.DEFAULT)
-        set(v) = putString("volumeDownAction", v.name)
+        get() = volumeAction("volumeDownAction"); set(v) = putString("volumeDownAction", v.name)
+
+    /** Maps pre-reverse stored names onto the verified option set. */
+    private fun volumeAction(key: String): VolumeAction = when (string(key, VolumeAction.SYSTEM.name)) {
+        "DEFAULT", "DISABLED" -> VolumeAction.SYSTEM
+        "LEFT_CLICK" -> VolumeAction.MOUSE_LEFT
+        "SCROLL_UP", "SCROLL_DOWN" -> VolumeAction.SYSTEM
+        else -> enumOr(key, VolumeAction.SYSTEM)
+    }
 
     // Display tab
     var themeColor: ThemeColor
@@ -94,7 +106,13 @@ class AppSettings(context: Context) {
     var touchVibrations: Boolean
         get() = bool("touchVibrations", true); set(v) = putBool("touchVibrations", v)
 
-    val palette: Palette get() = Palette.of(design, tronStyle, themeColor)
+    val palette: Palette
+        get() {
+            val night = context.resources.configuration.uiMode and
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+            return Palette.of(design, tronStyle, themeColor, systemDark = night)
+        }
 
     private inline fun <reified T : Enum<T>> enumOr(key: String, default: T): T =
         runCatching { enumValueOf<T>(string(key, default.name)) }.getOrDefault(default)
@@ -106,39 +124,52 @@ enum class KeyboardLanguage(val label: String) {
     ENGLISH_US("English US"), VIETNAMESE_TELEX("Vietnamese Telex")
 }
 enum class TextInputBarMode(val label: String) {
-    ALWAYS("Always"), WHEN_KEYBOARD_ACTIVE("When keyboard is active"), NEVER("Never")
+    WHEN_KEYBOARD_ACTIVE("When keyboard is active"), ALWAYS("Always"), NEVER("Never")
 }
-enum class Design(val label: String) { LIGHT("Light"), DARK("Dark") }
+/** Verified option set: Light / Dark / Black / System default. */
+enum class Design(val label: String) {
+    LIGHT("Light"), DARK("Dark"), BLACK("Black"), SYSTEM("System default")
+}
 enum class ScreenOrientation(val label: String) {
-    SYSTEM("System default"), PORTRAIT("Portrait"), LANDSCAPE("Landscape")
+    SYSTEM("System default"), PORTRAIT("Portrait"), LANDSCAPE("Landscape"),
+    REVERSE_PORTRAIT("Reverse portrait"), REVERSE_LANDSCAPE("Reverse landscape")
 }
+/** Verified option set, in the reference order. */
 enum class ThemeColor(val label: String) {
-    DEFAULT("Default"), TEAL("Teal"), PURPLE("Purple"), ORANGE("Orange"), GREEN("Green"), PINK("Pink")
+    DEFAULT("Default"), RED("Red"), PURPLE("Purple"), INDIGO("Indigo"), BLUE("Blue"),
+    GREEN("Green"), YELLOW("Yellow"), ORANGE("Orange"), BROWN("Brown"), GREY("Grey"),
+    BLUE_GREY("BlueGrey"), DYNAMIC("Dynamic")
 }
-enum class JigglerInterval(val label: String, val millis: Long) {
-    OFF("Off", 0), SECONDS_30("30 seconds", 30_000), MINUTE_1("1 minute", 60_000), MINUTES_5("5 minutes", 300_000)
+/** The jiggler is a mode, not an interval (verified); the nudge period is fixed. */
+enum class JigglerMode(val label: String) {
+    OFF("Off"),
+    SCREEN_ON("Only when screen is on"),
+    ALWAYS("Always, even in background (check battery optimization if not working)")
 }
 enum class VolumeAction(val label: String) {
-    DEFAULT("Volume"), SCROLL_UP("Scroll up"), SCROLL_DOWN("Scroll down"),
-    PAGE_UP("Page up"), PAGE_DOWN("Page down"), LEFT_CLICK("Left click"), DISABLED("Disabled")
+    SYSTEM("None (system volume)"), VOL_UP("Volume up"), VOL_DOWN("Volume down"),
+    MOUSE_LEFT("Left mouse button"), MOUSE_RIGHT("Right mouse button"),
+    PAGE_UP("Page up"), PAGE_DOWN("Page down")
 }
 
 /** Pure volume-button mapping: null means let the system handle the key. */
 object VolumeMapping {
     fun actionFor(volumeUp: Boolean, up: VolumeAction, down: VolumeAction): VolumeAction? {
         val action = if (volumeUp) up else down
-        return if (action == VolumeAction.DEFAULT) null else action
+        return if (action == VolumeAction.SYSTEM) null else action
     }
-    /** Default labels differ per button ("Volume up" / "Volume down") like the reference. */
-    fun label(volumeUp: Boolean, action: VolumeAction): String =
-        if (action == VolumeAction.DEFAULT) if (volumeUp) "Volume up" else "Volume down" else action.label
+    fun label(action: VolumeAction): String = action.label
 }
 
 /** Mouse jiggler: a tiny forth-and-back nudge that returns the pointer to place. */
 object Jiggler {
     val steps = listOf(2 to 0, -2 to 0)
-    fun shouldRun(interval: JigglerInterval, connected: Boolean, foreground: Boolean) =
-        interval != JigglerInterval.OFF && connected && foreground
+    const val INTERVAL_MS = 60_000L
+    fun shouldRun(mode: JigglerMode, connected: Boolean, foreground: Boolean) = when (mode) {
+        JigglerMode.OFF -> false
+        JigglerMode.SCREEN_ON -> connected && foreground
+        JigglerMode.ALWAYS -> connected
+    }
 }
 
 /** Decaying scroll fling: feed an initial velocity in steps/second, tick for steps. */
@@ -179,7 +210,7 @@ data class Palette(
     val lightStatusBar: Boolean
 ) {
     companion object {
-        fun of(design: Design, tron: Boolean, theme: ThemeColor): Palette {
+        fun of(design: Design, tron: Boolean, theme: ThemeColor, systemDark: Boolean = false): Palette {
             if (tron) return Palette(
                 background = 0xFF000000.toInt(), surface = 0xFF06121A.toInt(),
                 text = 0xFFD9FBFF.toInt(), muted = 0xFF7FD4E6.toInt(),
@@ -190,14 +221,30 @@ data class Palette(
                 lightStatusBar = false
             )
             val (button, pad) = when (theme) {
-                ThemeColor.DEFAULT -> 0xFF3578A6.toInt() to 0xFF0B4F6E.toInt()
-                ThemeColor.TEAL -> 0xFF0F766E.toInt() to 0xFF0B4F4A.toInt()
+                ThemeColor.DEFAULT, ThemeColor.DYNAMIC -> 0xFF3578A6.toInt() to 0xFF0B4F6E.toInt()
+                ThemeColor.RED -> 0xFFB3261E.toInt() to 0xFF7A1A14.toInt()
                 ThemeColor.PURPLE -> 0xFF6D28D9.toInt() to 0xFF3B1470.toInt()
-                ThemeColor.ORANGE -> 0xFFC2410C.toInt() to 0xFF7C2D12.toInt()
+                ThemeColor.INDIGO -> 0xFF3949AB.toInt() to 0xFF1E2A6E.toInt()
+                ThemeColor.BLUE -> 0xFF1565C0.toInt() to 0xFF0D3B73.toInt()
                 ThemeColor.GREEN -> 0xFF15803D.toInt() to 0xFF14532D.toInt()
-                ThemeColor.PINK -> 0xFFBE185D.toInt() to 0xFF831843.toInt()
+                ThemeColor.YELLOW -> 0xFFA16207.toInt() to 0xFF5F3A04.toInt()
+                ThemeColor.ORANGE -> 0xFFC2410C.toInt() to 0xFF7C2D12.toInt()
+                ThemeColor.BROWN -> 0xFF6D4C41.toInt() to 0xFF3E2723.toInt()
+                ThemeColor.GREY -> 0xFF616161.toInt() to 0xFF333333.toInt()
+                ThemeColor.BLUE_GREY -> 0xFF546E7A.toInt() to 0xFF263238.toInt()
             }
-            return if (design == Design.DARK) Palette(
+            val dark = design == Design.DARK || design == Design.BLACK ||
+                (design == Design.SYSTEM && systemDark)
+            if (design == Design.BLACK) return Palette(
+                background = 0xFF000000.toInt(), surface = 0xFF101418.toInt(),
+                text = 0xFFF2F5F8.toInt(), muted = 0xFFB6C2CF.toInt(),
+                accent = button, onAccent = 0xFFFFFFFF.toInt(),
+                touchpad = pad, touchpadBorder = 0,
+                greyButton = 0xFF37474F.toInt(), selected = 0xFF1B2A38.toInt(),
+                bannerBackground = 0xFF3A1518.toInt(), bannerText = 0xFFFFD7D4.toInt(),
+                lightStatusBar = false
+            )
+            return if (dark) Palette(
                 background = 0xFF111418.toInt(), surface = 0xFF1E242C.toInt(),
                 text = 0xFFF2F5F8.toInt(), muted = 0xFFB6C2CF.toInt(),
                 accent = button, onAccent = 0xFFFFFFFF.toInt(),

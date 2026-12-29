@@ -43,25 +43,35 @@ class Stage1LogicTest {
     }
 
     @Test fun volumeMappingDefaultsPassThrough() {
-        assertNull(VolumeMapping.actionFor(true, VolumeAction.DEFAULT, VolumeAction.DEFAULT))
-        assertNull(VolumeMapping.actionFor(false, VolumeAction.SCROLL_UP, VolumeAction.DEFAULT))
+        // Verified option set: None (system volume) passes through to Android.
+        assertNull(VolumeMapping.actionFor(true, VolumeAction.SYSTEM, VolumeAction.SYSTEM))
+        assertNull(VolumeMapping.actionFor(false, VolumeAction.VOL_UP, VolumeAction.SYSTEM))
         assertEquals(
             VolumeAction.PAGE_UP,
-            VolumeMapping.actionFor(true, VolumeAction.PAGE_UP, VolumeAction.DEFAULT)
+            VolumeMapping.actionFor(true, VolumeAction.PAGE_UP, VolumeAction.SYSTEM)
         )
         assertEquals(
-            VolumeAction.DISABLED,
-            VolumeMapping.actionFor(false, VolumeAction.DEFAULT, VolumeAction.DISABLED)
+            VolumeAction.MOUSE_RIGHT,
+            VolumeMapping.actionFor(false, VolumeAction.SYSTEM, VolumeAction.MOUSE_RIGHT)
         )
-        assertEquals("Volume up", VolumeMapping.label(true, VolumeAction.DEFAULT))
-        assertEquals("Volume down", VolumeMapping.label(false, VolumeAction.DEFAULT))
+        assertEquals("None (system volume)", VolumeMapping.label(VolumeAction.SYSTEM))
+        assertEquals(
+            listOf(
+                "None (system volume)", "Volume up", "Volume down",
+                "Left mouse button", "Right mouse button", "Page up", "Page down"
+            ),
+            VolumeAction.values().map { it.label }
+        )
     }
 
-    @Test fun jigglerOnlyWhenConnectedAndForeground() {
-        assertFalse(Jiggler.shouldRun(JigglerInterval.OFF, connected = true, foreground = true))
-        assertFalse(Jiggler.shouldRun(JigglerInterval.SECONDS_30, connected = false, foreground = true))
-        assertFalse(Jiggler.shouldRun(JigglerInterval.SECONDS_30, connected = true, foreground = false))
-        assertTrue(Jiggler.shouldRun(JigglerInterval.MINUTES_5, connected = true, foreground = true))
+    @Test fun jigglerModes() {
+        // Verified: the jiggler is a mode (Off / screen on / always), not an interval.
+        assertFalse(Jiggler.shouldRun(JigglerMode.OFF, connected = true, foreground = true))
+        assertFalse(Jiggler.shouldRun(JigglerMode.SCREEN_ON, connected = false, foreground = true))
+        assertFalse(Jiggler.shouldRun(JigglerMode.SCREEN_ON, connected = true, foreground = false))
+        assertTrue(Jiggler.shouldRun(JigglerMode.SCREEN_ON, connected = true, foreground = true))
+        assertTrue(Jiggler.shouldRun(JigglerMode.ALWAYS, connected = true, foreground = false))
+        assertFalse(Jiggler.shouldRun(JigglerMode.ALWAYS, connected = false, foreground = false))
         // Forth and back cancel out: the pointer ends where it started.
         assertEquals(0, Jiggler.steps.sumOf { it.first })
         assertEquals(0, Jiggler.steps.sumOf { it.second })
@@ -101,13 +111,29 @@ class Stage1LogicTest {
         val dark = Palette.of(Design.DARK, tron = false, ThemeColor.DEFAULT)
         assertNotEquals(dark.background, dark.text)
         assertFalse(dark.lightStatusBar)
-        val tron = Palette.of(Design.LIGHT, tron = true, ThemeColor.PINK)
+        val tron = Palette.of(Design.LIGHT, tron = true, ThemeColor.PURPLE)
         assertEquals(0xFF000000.toInt(), tron.background)
         assertNotEquals(0, tron.touchpadBorder)
         // Theme colour recolours the accent buttons and touchpad.
-        val teal = Palette.of(Design.LIGHT, tron = false, ThemeColor.TEAL)
-        assertNotEquals(light.accent, teal.accent)
-        assertNotEquals(light.touchpad, teal.touchpad)
+        val red = Palette.of(Design.LIGHT, tron = false, ThemeColor.RED)
+        assertNotEquals(light.accent, red.accent)
+        assertNotEquals(light.touchpad, red.touchpad)
+        // Verified theme/design option sets, in reference order.
+        assertEquals(
+            listOf(
+                "Default", "Red", "Purple", "Indigo", "Blue", "Green", "Yellow",
+                "Orange", "Brown", "Grey", "BlueGrey", "Dynamic"
+            ),
+            ThemeColor.values().map { it.label }
+        )
+        assertEquals(
+            listOf("Light", "Dark", "Black", "System default"),
+            Design.values().map { it.label }
+        )
+        val black = Palette.of(Design.BLACK, tron = false, ThemeColor.DEFAULT)
+        assertEquals(0xFF000000.toInt(), black.background)
+        val systemDark = Palette.of(Design.SYSTEM, tron = false, ThemeColor.DEFAULT, systemDark = true)
+        assertFalse(systemDark.lightStatusBar)
     }
 }
 
@@ -136,8 +162,8 @@ class Stage1UiTest {
         assertEquals(ScrollBarPosition.RIGHT, settings.scrollBarPosition)
         assertEquals(Design.LIGHT, settings.design)
         assertEquals(TextInputBarMode.WHEN_KEYBOARD_ACTIVE, settings.textInputBar)
-        assertEquals(VolumeAction.DEFAULT, settings.volumeUpAction)
-        assertEquals(JigglerInterval.OFF, settings.jiggler)
+        assertEquals(VolumeAction.SYSTEM, settings.volumeUpAction)
+        assertEquals(JigglerMode.OFF, settings.jiggler)
 
         settings.showMediaButtons = true
         settings.mouseButtonsMask = 1 or 4 or 2
@@ -145,8 +171,8 @@ class Stage1UiTest {
         settings.design = Design.DARK
         settings.tronStyle = true
         settings.keyboardLanguage = KeyboardLanguage.VIETNAMESE_TELEX
-        settings.volumeDownAction = VolumeAction.SCROLL_DOWN
-        settings.jiggler = JigglerInterval.MINUTE_1
+        settings.volumeDownAction = VolumeAction.MOUSE_RIGHT
+        settings.jiggler = JigglerMode.ALWAYS
         settings.airMouseSensitivity = 1.5f
 
         val reread = AppSettings(app)
@@ -157,8 +183,8 @@ class Stage1UiTest {
         assertTrue(reread.tronStyle)
         assertTrue(reread.telex)
         assertTrue(app.getSharedPreferences("keyboard", 0).getBoolean("telex", false))
-        assertEquals(VolumeAction.SCROLL_DOWN, reread.volumeDownAction)
-        assertEquals(JigglerInterval.MINUTE_1, reread.jiggler)
+        assertEquals(VolumeAction.MOUSE_RIGHT, reread.volumeDownAction)
+        assertEquals(JigglerMode.ALWAYS, reread.jiggler)
         assertEquals(1.5f, reread.airMouseSensitivity)
     }
 
@@ -198,8 +224,12 @@ class Stage1UiTest {
             openEntry("PC keyboard")
             assertTrue(shownTexts(root).containsAll(listOf("F1", "F12")))
             openEntry("Bluetooth devices")
+            assertTrue(shownTexts(root).contains("New connection"))
+            assertTrue(shownTexts(root).any {
+                it.startsWith("To control a device, select an existing Bluetooth device")
+            })
+            assertTrue(shownTexts(root).contains("+ New device"))
             assertTrue(shownTexts(root).contains("Bluetooth settings"))
-            assertTrue(shownTexts(root).contains("Pair new device"))
             assertFalse(RemoteService.running)
         } finally { controller.pause().stop().destroy() }
     }

@@ -17,6 +17,9 @@ class Touchpad(context: Context, private val remote: () -> RemoteInput?) : View(
     var penMode = false
     var momentumEnabled = true
     var haptics = true
+    /** False while disconnected: touches then kick an immediate reconnect. */
+    var inputEnabled = true
+    var onDisconnectedTouch: (() -> Unit)? = null
     private var x = 0f
     private var y = 0f
     private var travel = 0f
@@ -95,6 +98,11 @@ class Touchpad(context: Context, private val remote: () -> RemoteInput?) : View(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!isEnabled) return false
+        if (!inputEnabled) {
+            // Touching/moving the pad while disconnected reloads the connection.
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) onDisconnectedTouch?.invoke()
+            return true
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 stopMomentum()

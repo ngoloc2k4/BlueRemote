@@ -27,9 +27,11 @@ class RemoteUiTest {
             val texts = views.filterIsInstance<TextView>().map { it.text.toString() }
             assertTrue(texts.contains("Mouse / Keyboard"))
             assertTrue(texts.any { it.endsWith("disconnected ▾") })
-            assertTrue(texts.contains("Bluetooth connection failed"))
+            // No known device and no failed retries yet: ready banner, not failure.
+            // The pink failure banner appears only after auto-reconnect exhausts.
+            assertTrue(texts.contains("Ready to connect"))
             assertFalse(texts.any { it.startsWith("Đã kết nối:") })
-            assertTrue(texts.contains("Make sure Bluetooth is enabled on the remote device."))
+            assertTrue(texts.contains("Choose the remote device to control."))
             val buttons = views.filterIsInstance<Button>().map { it.text.toString() }
             assertTrue(buttons.contains("Connect"))
             assertTrue(buttons.containsAll(listOf("Undo", "Redo", "Copy", "Paste", "←", "→", "Home", "Menu")))

@@ -47,8 +47,8 @@ import java.util.concurrent.Executors
 class MainActivity : AppCompatActivity() {
     private enum class Screen(val title: String) {
         MOUSE("Mouse / Keyboard"), MULTIMEDIA("Multimedia"), PC("PC keyboard"),
-        NUMPAD("Numpad"), PRESENTER("Presenter"), DEVICES("Bluetooth devices"),
-        TEXT("Mouse / Keyboard")
+        NUMPAD("Numpad"), PRESENTER("Presenter"), DEVICES("New connection"),
+        SETUP("New connection"), TEXT("Mouse / Keyboard")
     }
 
     private var remote: RemoteService? = null
@@ -80,6 +80,28 @@ class MainActivity : AppCompatActivity() {
     private lateinit var presenterView: View
     private lateinit var devicesScroll: ScrollView
     private var devicesList: LinearLayout? = null
+    private lateinit var devicesFrame: FrameLayout
+    private lateinit var setupScroll: ScrollView
+    private var setupList: LinearLayout? = null
+    private lateinit var topLeftButton: ImageButton
+    private lateinit var helpButton: ImageButton
+    private lateinit var connectProgress: com.google.android.material.progressindicator.LinearProgressIndicator
+    private lateinit var hintCard: TextView
+    // Auto-reconnect state machine (see ReconnectPolicy).
+    private enum class ReconnectPhase { IDLE, WAITING, ATTEMPTING, EXHAUSTED }
+    private var reconnectPhase = ReconnectPhase.IDLE
+    private var reconnectAttempt = 0
+    private var reconnectTarget: String? = null
+    private var userDisconnected = false
+    private val reconnectRunnable = Runnable { attemptReconnect() }
+    // Setup-remote-device flow state.
+    private enum class SetupMode { OPTIONS, SEARCH, HIDDEN }
+    private var setupMode = SetupMode.OPTIONS
+    private val foundDevices = linkedMapOf<String, BluetoothDevice>()
+    private var discoveryRunning = false
+    private var searchAutoStarted = false
+    private var desiredBondAddress: String? = null
+    private val macEntry = MacEntry()
     private lateinit var inputBar: LinearLayout
     private lateinit var inputEdit: EditText
     private lateinit var drawerScrim: View
@@ -178,14 +200,14 @@ class MainActivity : AppCompatActivity() {
             val (forth, back) = Jiggler.steps
             remote?.move(forth.first, forth.second)
             mainHandler.postDelayed({ remote?.move(back.first, back.second) }, 300)
-            mainHandler.postDelayed(this, settings.jiggler.millis)
+            mainHandler.postDelayed(this, Jiggler.INTERVAL_MS)
         }
     }
 
     private fun scheduleJiggler() {
         mainHandler.removeCallbacks(jigglerTick)
         if (Jiggler.shouldRun(settings.jiggler, remote?.connected == true, foreground)) {
-            mainHandler.postDelayed(jigglerTick, settings.jiggler.millis)
+            mainHandler.postDelayed(jigglerTick, Jiggler.INTERVAL_MS)
         }
     }
 
@@ -268,8 +290,8 @@ class MainActivity : AppCompatActivity() {
 
         // Top bar on every screen: hamburger, title + device selector, keyboard, settings.
         val topBar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        topBar.addView(iconButton(R.drawable.ic_menu, "Menu") { openDrawer() },
-            LinearLayout.LayoutParams(dp(48), dp(56)))
+        topLeftButton = iconButton(R.drawable.ic_menu, "Menu") { topLeftAction() }
+        topBar.addView(topLeftButton, LinearLayout.LayoutParams(dp(48), dp(56)))
         val titles = column()
         screenTitle = TextView(this).apply {
             text = screen.title; textSize = 20f; setTextColor(palette.text)
@@ -282,11 +304,29 @@ class MainActivity : AppCompatActivity() {
         }
         titles.addView(deviceSubtitle)
         topBar.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
+        helpButton = iconButton(R.drawable.ic_help, "Help") { showConnectionHelp() }
+        helpButton.visibility = View.GONE
+        topBar.addView(helpButton, LinearLayout.LayoutParams(dp(48), dp(56)))
         topBar.addView(iconButton(R.drawable.ic_keyboard, "Bàn phím") { keyboardIcon() },
             LinearLayout.LayoutParams(dp(48), dp(56)))
         topBar.addView(iconButton(R.drawable.ic_settings, "Cài đặt") { openSettings() },
             LinearLayout.LayoutParams(dp(48), dp(56)))
         layout.addView(topBar)
+        connectProgress = com.google.android.material.progressindicator.LinearProgressIndicator(this).apply {
+            isIndeterminate = true
+            visibility = View.GONE
+            trackThickness = dp(3)
+        }
+        layout.addView(connectProgress, LinearLayout.LayoutParams(-1, -2))
+        hintCard = TextView(this).apply {
+            text = "Move your finger in the touch area below to control the mouse cursor on the remote device."
+            textSize = 14f
+            setTextColor(palette.muted)
+            background = cardBackground(palette.surface)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            visibility = View.GONE
+        }
+        layout.addView(hintCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
         buildDrawer()
 
@@ -309,6 +349,8 @@ class MainActivity : AppCompatActivity() {
 
         touchpad = Touchpad(this) { remote }
         laserPad = Touchpad(this) { remote }
+        touchpad.onDisconnectedTouch = { kickReconnect() }
+        laserPad.onDisconnectedTouch = { kickReconnect() }
         mousePane = column()
         controls = LinearLayout(this)
         controls.addView(mousePane, LinearLayout.LayoutParams(-1, -1))
@@ -337,7 +379,17 @@ class MainActivity : AppCompatActivity() {
         content.addView(presenterView, FrameLayout.LayoutParams(-1, -1))
         devicesList = column()
         devicesScroll = ScrollView(this).apply { isFillViewport = true; addView(devicesList) }
-        content.addView(devicesScroll, FrameLayout.LayoutParams(-1, -1))
+        devicesFrame = FrameLayout(this)
+        devicesFrame.addView(devicesScroll, FrameLayout.LayoutParams(-1, -1))
+        devicesFrame.addView(pill("+ New device", palette.accent, "New device", 56) {
+            setupMode = SetupMode.OPTIONS; showScreen(Screen.SETUP)
+        }, FrameLayout.LayoutParams(-2, dp(56), Gravity.BOTTOM or Gravity.END).apply {
+            rightMargin = dp(16); bottomMargin = dp(16)
+        })
+        content.addView(devicesFrame, FrameLayout.LayoutParams(-1, -1))
+        setupList = column()
+        setupScroll = ScrollView(this).apply { isFillViewport = true; addView(setupList) }
+        content.addView(setupScroll, FrameLayout.LayoutParams(-1, -1))
 
         buildInputBar()
         layout.addView(inputBar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
@@ -672,6 +724,9 @@ class MainActivity : AppCompatActivity() {
                 hideKeyboard()
                 updateInputBar()
             }
+            screen == Screen.SETUP && setupMode != SetupMode.OPTIONS -> {
+                setupMode = SetupMode.OPTIONS; refreshSetup()
+            }
             screen != Screen.MOUSE && Build.VERSION.SDK_INT >= 28 -> showScreen(Screen.MOUSE)
             else -> super.onBackPressed()
         }
@@ -701,9 +756,16 @@ class MainActivity : AppCompatActivity() {
         multimediaView.visibility = if (target == Screen.MULTIMEDIA) View.VISIBLE else View.GONE
         numpadView.visibility = if (target == Screen.NUMPAD) View.VISIBLE else View.GONE
         presenterView.visibility = if (target == Screen.PRESENTER) View.VISIBLE else View.GONE
-        devicesScroll.visibility = if (target == Screen.DEVICES) View.VISIBLE else View.GONE
+        devicesFrame.visibility = if (target == Screen.DEVICES) View.VISIBLE else View.GONE
+        setupScroll.visibility = if (target == Screen.SETUP) View.VISIBLE else View.GONE
+        // Connection screens get a back arrow + help icon like the reference.
+        val connectionScreen = target == Screen.DEVICES || target == Screen.SETUP
+        topLeftButton.setImageResource(if (connectionScreen) R.drawable.ic_back else R.drawable.ic_menu)
+        topLeftButton.contentDescription = if (connectionScreen) "Back" else "Menu"
+        helpButton.visibility = if (connectionScreen) View.VISIBLE else View.GONE
         if (target == Screen.TEXT) keyboard.setConnected(remote?.connected == true)
         if (target == Screen.DEVICES) refreshDevices()
+        if (target == Screen.SETUP) refreshSetup() else stopDiscovery()
         if (target != Screen.TEXT && !inputArmed) hideKeyboard()
         applyKeepScreenOn()
         refreshDrawerSelection()
@@ -738,47 +800,195 @@ class MainActivity : AppCompatActivity() {
             ?.hideSoftInputFromWindow(layout.windowToken, 0)
     }
 
-    private fun notConnected() { renderStatus("Chưa kết nối") }
+    private fun notConnected() { kickReconnect() }
 
     private fun keyAction(code: Int, modifiers: Int = 0) {
-        if (remote == null) notConnected() else remote?.key(code, modifiers)
+        if (remote?.connected == true) remote?.key(code, modifiers) else kickReconnect()
     }
 
     private fun consumerAction(usage: Int) {
-        if (remote == null) notConnected() else remote?.consumerKey(usage)
+        if (remote?.connected == true) remote?.consumerKey(usage) else kickReconnect()
     }
 
     private fun clickAction(mask: Int) {
-        if (remote?.connected == true) remote?.click(mask) else notConnected()
+        if (remote?.connected == true) remote?.click(mask) else kickReconnect()
     }
 
+    private fun topLeftAction() {
+        when {
+            screen == Screen.SETUP && setupMode != SetupMode.OPTIONS -> {
+                setupMode = SetupMode.OPTIONS; refreshSetup()
+            }
+            screen == Screen.DEVICES || screen == Screen.SETUP -> showScreen(Screen.MOUSE)
+            else -> openDrawer()
+        }
+    }
+
+    private fun showConnectionHelp() {
+        MaterialAlertDialogBuilder(this).setTitle("How to connect")
+            .setMessage(
+                "To control a device, select an existing Bluetooth device or add a new one.\n\n" +
+                    "• Search device: turn on Bluetooth on the remote device and make sure " +
+                    "it is discoverable before starting the search.\n" +
+                    "• Turn on discoverability: start the connection from the remote device " +
+                    "by selecting this phone in its Bluetooth settings.\n" +
+                    "• Hidden device: enter the Bluetooth MAC address directly, for example " +
+                    "a Chromecast with Google TV."
+            )
+            .setPositiveButton("Đóng", null).show()
+    }
+
+    /** Quick-switch dropdown under the title: known devices, then setup. */
     private fun deviceMenu() {
         if (Build.VERSION.SDK_INT < 28) return
-        if (remote?.connected == true) {
-            MaterialAlertDialogBuilder(this).setTitle(remote?.hostName ?: "Thiết bị")
-                .setItems(arrayOf("Ngắt kết nối", "Dừng phiên", "Khởi động lại phiên")) { _, index ->
-                    when (index) {
-                        0 -> remote?.disconnect()
-                        1 -> stopSession()
-                        else -> restartSession()
+        val service = remote
+        val bonded = when {
+            service != null -> service.devices()
+            hasPermissions() -> getSystemService(BluetoothManager::class.java).adapter
+                ?.bondedDevices?.toList().orEmpty().sortedBy { it.name ?: it.address }
+            else -> emptyList()
+        }
+        val hostAddress = service?.hostAddress
+        val labels = bonded.map { device ->
+            val name = device.name ?: device.address
+            when (device.address) {
+                hostAddress -> "$name connected"
+                service?.pendingAddress -> "$name connecting"
+                else -> name
+            }
+        } + listOf("+ Setup remote device") +
+            (if (service?.connected == true) listOf("Ngắt kết nối", "Dừng phiên") else emptyList())
+        val adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, labels) {
+            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
+                val view = super.getView(position, convertView, parent) as TextView
+                // Current device is bold; the setup row sits below a divider line.
+                val isCurrent = position < bonded.size && bonded[position].address == hostAddress
+                view.typeface = if (isCurrent) android.graphics.Typeface.DEFAULT_BOLD
+                    else android.graphics.Typeface.DEFAULT
+                view.setTextColor(palette.text)
+                return view
+            }
+        }
+        MaterialAlertDialogBuilder(this).setTitle("Remote device")
+            .setAdapter(adapter) { _, index ->
+                when {
+                    index < bonded.size -> onDeviceTapped(bonded[index])
+                    labels[index] == "+ Setup remote device" -> {
+                        setupMode = SetupMode.OPTIONS; showScreen(Screen.SETUP)
                     }
-                }.setNegativeButton("Đóng", null).show()
-        } else connectAction()
+                    labels[index] == "Ngắt kết nối" -> userDisconnect()
+                    else -> stopSession()
+                }
+            }.setNegativeButton("Đóng", null).show()
+    }
+
+    private fun userDisconnect() {
+        // Explicit disconnect suppresses auto-reconnect until Connect/touch.
+        userDisconnected = true
+        cancelReconnect()
+        remote?.disconnect()
+        renderStatus(remote?.status ?: "Đã ngắt kết nối")
     }
 
     private fun connectAction() {
         if (Build.VERSION.SDK_INT < 28) return
-        val service = remote
-        when {
-            service?.connected == true -> service.disconnect()
-            service == null -> startSession()
-            else -> {
-                // Reconnect the remembered device directly when it is still bonded.
-                val last = getSharedPreferences("ui", MODE_PRIVATE).getString("lastDeviceAddress", null)
-                val device = service.devices().firstOrNull { it.address == last }
-                if (device != null && service.isRegistered) service.connect(device) else chooseHost()
-            }
+        if (remote?.connected == true) userDisconnect() else kickReconnect(restart = true)
+    }
+
+    // ---- Auto-reconnect ----
+    /**
+     * Touching a control (or Connect) while disconnected reloads the
+     * connection immediately; failures retry with backoff and only the
+     * final failure shows the pink banner.
+     */
+    private fun kickReconnect(restart: Boolean = false) {
+        if (Build.VERSION.SDK_INT < 28 || remote?.connected == true) return
+        userDisconnected = false
+        val target = reconnectTarget ?: desiredDeviceAddress
+            ?: getSharedPreferences("ui", MODE_PRIVATE).getString("lastDeviceAddress", null)
+        if (target == null) {
+            // Nothing to reconnect to yet: let the user pick a device.
+            if (screen == Screen.MOUSE) showScreen(Screen.DEVICES)
+            return
         }
+        reconnectTarget = target
+        when {
+            restart || reconnectPhase == ReconnectPhase.IDLE ||
+                reconnectPhase == ReconnectPhase.EXHAUSTED -> {
+                reconnectAttempt = 0
+                reconnectPhase = ReconnectPhase.WAITING
+                mainHandler.removeCallbacks(reconnectRunnable)
+                mainHandler.post(reconnectRunnable)
+            }
+            reconnectPhase == ReconnectPhase.WAITING -> {
+                // Touch during the backoff wait attempts right now.
+                mainHandler.removeCallbacks(reconnectRunnable)
+                mainHandler.post(reconnectRunnable)
+            }
+            else -> Unit // An attempt is already in flight; never storm.
+        }
+        renderStatus(remote?.status ?: "Đang thay đổi kết nối…")
+    }
+
+    private fun attemptReconnect() {
+        if (remote?.connected == true || userDisconnected) {
+            reconnectPhase = ReconnectPhase.IDLE
+            return
+        }
+        val target = reconnectTarget ?: return
+        val adapter = getSystemService(BluetoothManager::class.java).adapter
+        if (adapter?.isEnabled != true) {
+            // Bluetooth off: stop the loop; Connect will ask to enable it.
+            reconnectPhase = ReconnectPhase.IDLE
+            userDisconnected = true
+            renderStatus("Bluetooth chưa bật. Bấm Connect để bật Bluetooth rồi thử lại.")
+            return
+        }
+        val service = remote
+        if (service == null || !service.isRegistered) {
+            // Session/HID still coming up; renderStatus re-kicks when ready.
+            reconnectPhase = ReconnectPhase.WAITING
+            if (service == null) startSession()
+            return
+        }
+        if (service.pendingAddress != null) {
+            reconnectPhase = ReconnectPhase.ATTEMPTING
+            return
+        }
+        val device = service.devices().firstOrNull { it.address == target }
+            ?: runCatching { adapter.getRemoteDevice(target) }.getOrNull()
+        if (device == null) {
+            reconnectPhase = ReconnectPhase.EXHAUSTED
+            renderStatus("Không kết nối được thiết bị đã chọn")
+            return
+        }
+        reconnectAttempt++
+        reconnectPhase = ReconnectPhase.ATTEMPTING
+        connectTo(device)
+        // Synchronous refusal (pending never set) counts as a failed attempt.
+        if (remote?.pendingAddress == null && remote?.connected != true) onReconnectAttemptFailed()
+    }
+
+    private fun onReconnectAttemptFailed() {
+        if (userDisconnected || remote?.connected == true) {
+            reconnectPhase = ReconnectPhase.IDLE
+            return
+        }
+        val delay = ReconnectPolicy.delayFor(reconnectAttempt)
+        if (delay == null) {
+            reconnectPhase = ReconnectPhase.EXHAUSTED
+        } else {
+            reconnectPhase = ReconnectPhase.WAITING
+            mainHandler.removeCallbacks(reconnectRunnable)
+            mainHandler.postDelayed(reconnectRunnable, delay)
+        }
+        renderStatus(remote?.status ?: "Không kết nối được thiết bị đã chọn")
+    }
+
+    private fun cancelReconnect() {
+        mainHandler.removeCallbacks(reconnectRunnable)
+        reconnectPhase = ReconnectPhase.IDLE
+        reconnectAttempt = 0
     }
 
     override fun onStart() {
@@ -793,7 +1003,7 @@ class MainActivity : AppCompatActivity() {
         if (!::banner.isInitialized) return
         val service = remote
         val connected = service?.connected == true
-        // A device tapped on the Bluetooth devices screen connects once HID registers.
+        // A device tapped on the connection screen connects once HID registers.
         val desired = desiredDeviceAddress
         if (desired != null && service != null && service.isRegistered && !connected &&
             service.pendingAddress == null
@@ -801,40 +1011,67 @@ class MainActivity : AppCompatActivity() {
             desiredDeviceAddress = null
             service.devices().firstOrNull { it.address == desired }?.let { connectTo(it) }
         }
+        // Auto-reconnect bookkeeping driven by real connection events.
+        if (connected) {
+            cancelReconnect()
+            userDisconnected = false
+            reconnectTarget = service?.hostAddress ?: reconnectTarget
+        } else if (reconnectPhase == ReconnectPhase.ATTEMPTING &&
+            service?.pendingAddress == null &&
+            (message.startsWith("Không kết nối được") || message.startsWith("Đã ngắt kết nối") ||
+                message.startsWith("Không bắt đầu được") || message.startsWith("Lỗi gửi HID"))
+        ) {
+            onReconnectAttemptFailed()
+            return // onReconnectAttemptFailed re-renders with the new phase.
+        } else if (reconnectPhase == ReconnectPhase.WAITING && service?.isRegistered == true &&
+            service.pendingAddress == null && !userDisconnected &&
+            !mainHandler.hasCallbacks(reconnectRunnable)
+        ) {
+            // HID finished registering while we waited: attempt now.
+            mainHandler.post(reconnectRunnable)
+        } else if (reconnectPhase == ReconnectPhase.IDLE && !userDisconnected &&
+            service?.isRegistered == true && service.pendingAddress == null &&
+            getSharedPreferences("ui", MODE_PRIVATE).getString("lastDeviceAddress", null) != null
+        ) {
+            // Session is up and a known device exists: reconnect on our own.
+            kickReconnect()
+            return
+        }
         val pending = service?.pendingName
+        val retrying = reconnectPhase == ReconnectPhase.WAITING ||
+            reconnectPhase == ReconnectPhase.ATTEMPTING
         val lastName = getSharedPreferences("ui", MODE_PRIVATE).getString("lastDeviceName", null)
         val name = service?.hostName ?: pending ?: lastName ?: "Select device"
         val state = when {
             connected -> "connected"
-            pending != null -> "connecting"
+            pending != null || retrying -> "connecting"
             else -> "disconnected"
         }
         deviceSubtitle.text = "$name $state ▾"
-        banner.visibility = if (connected) View.GONE else View.VISIBLE
-        if (!connected) {
-            val connecting = pending != null ||
-                message.contains("Đang chuẩn bị") || message.contains("Đang thay đổi") ||
-                message.contains("Đang đăng ký")
-            val ready = service?.isRegistered == true && message.startsWith("Sẵn sàng")
-            bannerTitle.text = when {
-                connecting -> "Connecting…"
-                ready -> "Ready to connect"
-                else -> "Bluetooth connection failed"
-            }
+        connectProgress.visibility =
+            if (!connected && (pending != null || retrying)) View.VISIBLE else View.GONE
+        hintCard.visibility =
+            if (screen == Screen.MOUSE && (connected || pending != null || retrying))
+                View.VISIBLE else View.GONE
+        banner.visibility = if (connected || pending != null || retrying) View.GONE else View.VISIBLE
+        if (banner.visibility == View.VISIBLE) {
+            val ready = reconnectPhase != ReconnectPhase.EXHAUSTED &&
+                (service == null || service.isRegistered)
+            bannerTitle.text = if (ready) "Ready to connect" else "Bluetooth connection failed"
             bannerText.text = when {
-                connecting -> message
-                ready -> "Choose the remote device to control."
+                ready && lastName == null -> "Choose the remote device to control."
+                ready -> message
                 else -> "Make sure Bluetooth is enabled on the remote device."
             }
-            bannerConnect.text = if (connecting) "Connecting…" else "Connect"
-            bannerConnect.isEnabled = !connecting
+            bannerConnect.text = "Connect"
+            bannerConnect.isEnabled = true
             // Recovery stays visible in the failed state, not buried in Settings.
             bannerRestart.visibility =
                 if (service != null || bound || RemoteService.running) View.VISIBLE else View.GONE
         }
-        touchpad.isEnabled = connected
+        touchpad.inputEnabled = connected
+        laserPad.inputEnabled = connected
         if (::wheel.isInitialized) wheel.isEnabled = connected
-        laserPad.isEnabled = connected
         if (::drag.isInitialized) drag.isEnabled = connected
         keyboard.setConnected(connected)
         pcPanel.setConnected(connected)
@@ -870,6 +1107,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onRequestPermissionsResult(request: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(request, permissions, results)
+        if (request == 4) {
+            if (hasScanPermission()) startDiscovery()
+            if (screen == Screen.SETUP) refreshSetup()
+            return
+        }
         if (request != 1) return
         if (hasPermissions()) startSession()
         else renderStatus("Chưa cấp quyền Bluetooth. Bấm Connect để cấp quyền rồi thử lại.")
@@ -891,6 +1133,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun connectTo(device: BluetoothDevice) {
+        reconnectTarget = device.address
         getSharedPreferences("ui", MODE_PRIVATE).edit()
             .putString("lastDeviceName", device.name ?: device.address)
             .putString("lastDeviceAddress", device.address).apply()
@@ -898,55 +1141,97 @@ class MainActivity : AppCompatActivity() {
         renderStatus(remote?.status ?: "Đang thay đổi kết nối…")
     }
 
-    private fun chooseHost() {
-        val devices = remote?.devices().orEmpty()
-        MaterialAlertDialogBuilder(this).setTitle("Kết nối thiết bị")
-            .setItems(devices.map { it.name ?: it.address }.toTypedArray()) { _, index ->
-                connectTo(devices[index])
-            }
-            .setNeutralButton("Ghép đôi mới") { _, _ -> discoverable() }
-            .setNegativeButton("Đóng", null).show()
-    }
-
-    // ---- Bluetooth devices screen ----
-    private fun refreshDevices() {
-        val list = devicesList ?: return
-        if (screen != Screen.DEVICES && list.childCount > 0) return
-        list.removeAllViews()
+    // ---- New connection / setup remote device screens ----
+    private fun bondedDevices(): List<BluetoothDevice> {
         val service = remote
-        val bonded: List<BluetoothDevice> = when {
+        return when {
             service != null -> service.devices()
             hasPermissions() -> getSystemService(BluetoothManager::class.java).adapter
                 ?.bondedDevices?.toList().orEmpty().sortedBy { it.name ?: it.address }
             else -> emptyList()
         }
-        list.addView(label(
-            when {
-                service == null -> "Chưa có phiên Bluetooth. Bấm Connect để bắt đầu, hoặc chọn thiết bị đã ghép đôi."
-                !service.isRegistered -> "Đang đăng ký Bluetooth HID…"
-                bonded.isEmpty() -> "Chưa có thiết bị đã ghép đôi. Bấm Pair new device rồi ghép đôi từ máy đích."
-                else -> "Chạm thiết bị để kết nối hoặc chuyển máy điều khiển."
-            },
-            color = palette.muted
-        ))
-        bonded.forEach { device ->
-            val isHost = service?.hostAddress == device.address
-            val state = when {
-                isHost -> "connected"
-                service?.pendingAddress == device.address -> "connecting"
-                else -> "paired"
-            }
-            val rowView = deviceRowView(
-                this, palette,
-                DeviceRow(device.name ?: device.address, device.address, state, isHost)
-            ) { onDeviceTapped(device) }
-            list.addView(rowView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+    }
+
+    private fun majorClass(device: BluetoothDevice): Int =
+        runCatching { device.bluetoothClass?.majorDeviceClass ?: 0 }.getOrDefault(0)
+
+    /** Classified device row: blue circle for likely hosts, pink for peripherals. */
+    private fun classifiedRow(device: BluetoothDevice, stateSuffix: String?): View {
+        val major = majorClass(device)
+        val possible = DeviceClassifier.possible(major)
+        val name = device.name ?: device.address
+        val status = DeviceClassifier.statusLabel(major) +
+            (stateSuffix?.let { " · $it" } ?: "")
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = cardBackground(palette.surface)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            contentDescription = "$name, $status"
+            setOnClickListener { onDeviceTapped(device) }
         }
-        list.addView(spaced(action("Connect", textColor = palette.onAccent) { connectAction() }))
-        list.addView(spaced(action("Pair new device", true, palette.accent) { discoverable() }))
-        list.addView(spaced(action("Disconnect", true, palette.accent) {
-            remote?.disconnect() ?: notConnected()
-        }))
+        val icon = when (DeviceClassifier.kind(major)) {
+            DeviceKind.PHONE -> R.drawable.ic_phone
+            DeviceKind.COMPUTER -> R.drawable.ic_laptop
+            DeviceKind.AUDIO -> R.drawable.ic_headphones
+            DeviceKind.PERIPHERAL -> R.drawable.ic_mouse_outline
+            DeviceKind.UNKNOWN -> R.drawable.ic_devices
+        }
+        row.addView(ImageView(this).apply {
+            setImageResource(icon)
+            setColorFilter(Color.WHITE)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(if (possible) 0xFF3578A6.toInt() else 0xFFD81B60.toInt())
+            }
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            contentDescription = null
+        }, LinearLayout.LayoutParams(dp(52), dp(52)))
+        val texts = column().apply { setPadding(dp(14), 0, 0, 0) }
+        texts.addView(TextView(this).apply {
+            text = name; textSize = 17f; setTextColor(palette.text)
+        })
+        texts.addView(TextView(this).apply {
+            text = status; textSize = 13f; setTextColor(palette.muted)
+        })
+        row.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
+        return row
+    }
+
+    private fun refreshDevices() {
+        val list = devicesList ?: return
+        if (screen != Screen.DEVICES && list.childCount > 0) return
+        list.removeAllViews()
+        list.setPadding(dp(4), dp(8), dp(4), dp(96))
+        val service = remote
+        list.addView(TextView(this).apply {
+            text = "To control a device, select an existing Bluetooth device or add a new one."
+            textSize = 15f; setTextColor(palette.text)
+            background = cardBackground(palette.surface)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        })
+        // Likely hosts first, peripherals after; alphabetical inside each group.
+        val bonded = bondedDevices().sortedWith(
+            compareByDescending<BluetoothDevice> { DeviceClassifier.possible(majorClass(it)) }
+                .thenBy { it.name ?: it.address }
+        )
+        if (bonded.isEmpty()) {
+            list.addView(label(
+                "Chưa có thiết bị đã ghép đôi. Bấm + New device để thêm thiết bị.",
+                color = palette.muted
+            ))
+        }
+        bonded.forEach { device ->
+            val state = when (device.address) {
+                service?.hostAddress -> "connected"
+                service?.pendingAddress -> "connecting"
+                else -> null
+            }
+            list.addView(classifiedRow(device, state),
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        }
+        list.addView(sectionLabel(this, palette, "Session"))
+        list.addView(spaced(action("Disconnect", true, palette.accent) { userDisconnect() }))
         list.addView(spaced(action("Stop session", true, palette.accent) { stopSession() }))
         list.addView(spaced(action("Restart session", true, palette.accent) { restartSession() }))
         list.addView(spaced(action("Bluetooth settings", true, palette.accent) {
@@ -954,24 +1239,259 @@ class MainActivity : AppCompatActivity() {
         }))
     }
 
+    private fun setupCard(title: String, subtitle: String, button: String, run: () -> Unit): View {
+        val card = column().apply {
+            background = cardBackground(palette.surface)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
+        card.addView(TextView(this).apply {
+            text = title; textSize = 17f; setTextColor(palette.text)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        })
+        card.addView(TextView(this).apply {
+            text = subtitle; textSize = 14f; setTextColor(palette.muted)
+            setPadding(0, dp(6), 0, dp(10))
+        })
+        card.addView(action(button, textColor = palette.onAccent) { run() })
+        return card
+    }
+
+    private fun refreshSetup() {
+        val list = setupList ?: return
+        list.removeAllViews()
+        list.setPadding(dp(4), dp(8), dp(4), dp(24))
+        when (setupMode) {
+            SetupMode.OPTIONS -> {
+                searchAutoStarted = false
+                list.addView(setupCard(
+                    "Connect to another device",
+                    "Turn on Bluetooth on the remote device and make sure it is " +
+                        "discoverable before starting the search.",
+                    "Search device"
+                ) { setupMode = SetupMode.SEARCH; refreshSetup() })
+                list.addView(spaced(setupCard(
+                    "Connect from another device",
+                    "Turn on discoverability on this device to start a connection " +
+                        "from the remote device.",
+                    "Turn on discoverability"
+                ) { discoverable() }))
+                list.addView(spaced(setupCard(
+                    "Connect to a hidden device",
+                    "Enter the Bluetooth MAC address of a hidden device, for example " +
+                        "a Chromecast with Google TV.",
+                    "Enter MAC address"
+                ) { setupMode = SetupMode.HIDDEN; refreshSetup() }))
+            }
+            SetupMode.SEARCH -> {
+                list.addView(label(
+                    if (discoveryRunning) "Searching for devices…"
+                    else "Search finished. Tap a device to pair and connect.",
+                    color = palette.muted
+                ))
+                list.addView(spaced(action("Search again", true, palette.accent) {
+                    foundDevices.clear(); startDiscovery(); refreshSetup()
+                }))
+                val found = foundDevices.values.sortedWith(
+                    compareByDescending<BluetoothDevice> { DeviceClassifier.possible(majorClass(it)) }
+                        .thenBy { it.name ?: it.address }
+                )
+                if (found.isEmpty()) {
+                    list.addView(label("Chưa tìm thấy thiết bị nào.", color = palette.muted))
+                }
+                found.forEach { device ->
+                    val state = if (device.bondState == BluetoothDevice.BOND_BONDED) "paired" else null
+                    list.addView(classifiedRow(device, state),
+                        LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+                }
+                if (!searchAutoStarted) {
+                    searchAutoStarted = true
+                    startDiscovery()
+                }
+            }
+            SetupMode.HIDDEN -> {
+                list.addView(label(
+                    "Bluetooth MAC address (xx:xx:xx:xx:xx:xx)", color = palette.muted
+                ))
+                val boxes = LinearLayout(this).apply { gravity = Gravity.CENTER }
+                for (index in 0 until 12) {
+                    if (index > 0 && index % 2 == 0) {
+                        boxes.addView(TextView(this).apply {
+                            text = ":"; textSize = 20f; setTextColor(palette.muted)
+                        })
+                    }
+                    boxes.addView(TextView(this).apply {
+                        text = macEntry.digits.getOrNull(index)?.toString() ?: "·"
+                        textSize = 20f; gravity = Gravity.CENTER
+                        setTextColor(palette.text)
+                        background = cardBackground(palette.surface, 8)
+                        setPadding(0, dp(10), 0, dp(10))
+                    }, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                        leftMargin = dp(2); rightMargin = dp(2)
+                    })
+                }
+                list.addView(boxes)
+                val keys = listOf(
+                    listOf("A", "B", "C", "D", "E", "F"),
+                    listOf("1", "2", "3", "4", "5", "6"),
+                    listOf("7", "8", "9", "Clear", "0", "Back")
+                )
+                keys.forEach { rowKeys ->
+                    list.addView(spaced(row(rowKeys.map { key ->
+                        pill(key, palette.accent, "MAC key $key", 56) {
+                            when (key) {
+                                "Clear" -> macEntry.clear()
+                                "Back" -> macEntry.back()
+                                else -> macEntry.add(key[0])
+                            }
+                            refreshSetup()
+                        }
+                    }, 56)))
+                }
+                val connect = action("Connect", textColor = palette.onAccent) {
+                    val address = macEntry.address() ?: return@action
+                    val adapter = getSystemService(BluetoothManager::class.java).adapter
+                    val device = runCatching { adapter?.getRemoteDevice(address) }.getOrNull()
+                    if (device == null) {
+                        Toast.makeText(this, "Địa chỉ MAC không hợp lệ", Toast.LENGTH_SHORT).show()
+                    } else onDeviceTapped(device)
+                }
+                connect.isEnabled = macEntry.complete
+                list.addView(spaced(connect))
+            }
+        }
+    }
+
+    // ---- Discovery + pairing ----
+    private val discoveryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                BluetoothDevice.ACTION_FOUND -> {
+                    val device: BluetoothDevice? =
+                        if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(
+                            BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java
+                        ) else @Suppress("DEPRECATION") intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                    if (device != null && foundDevices.put(device.address, device) == null &&
+                        screen == Screen.SETUP && setupMode == SetupMode.SEARCH
+                    ) refreshSetup()
+                }
+                BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
+                    discoveryRunning = false
+                    if (screen == Screen.SETUP && setupMode == SetupMode.SEARCH) refreshSetup()
+                }
+                BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
+                    val device: BluetoothDevice? =
+                        if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(
+                            BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java
+                        ) else @Suppress("DEPRECATION") intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                    if (device != null && device.address == desiredBondAddress &&
+                        device.bondState == BluetoothDevice.BOND_BONDED
+                    ) {
+                        desiredBondAddress = null
+                        connectPickedDevice(device)
+                    }
+                }
+            }
+        }
+    }
+    private var discoveryReceiverRegistered = false
+
+    private fun registerDiscoveryReceiver() {
+        if (discoveryReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(BluetoothDevice.ACTION_FOUND)
+            addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
+            addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+        }
+        registerReceiver(discoveryReceiver, filter)
+        discoveryReceiverRegistered = true
+    }
+
+    private fun hasScanPermission(): Boolean = when {
+        Build.VERSION.SDK_INT >= 31 ->
+            checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+        else -> checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun startDiscovery() {
+        if (discoveryRunning) return
+        if (!hasPermissions()) { startSession(); return }
+        if (!hasScanPermission()) {
+            requestPermissions(
+                arrayOf(
+                    if (Build.VERSION.SDK_INT >= 31) Manifest.permission.BLUETOOTH_SCAN
+                    else Manifest.permission.ACCESS_FINE_LOCATION
+                ), 4
+            )
+            return
+        }
+        val adapter = getSystemService(BluetoothManager::class.java).adapter ?: return
+        if (!adapter.isEnabled) {
+            startActivityForResult(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), 3)
+            return
+        }
+        registerDiscoveryReceiver()
+        discoveryRunning = adapter.startDiscovery()
+    }
+
+    private fun stopDiscovery() {
+        if (!discoveryRunning) return
+        discoveryRunning = false
+        runCatching {
+            getSystemService(BluetoothManager::class.java).adapter?.cancelDiscovery()
+        }
+    }
+
     private fun onDeviceTapped(device: BluetoothDevice) {
+        stopDiscovery()
+        cancelReconnect()
+        userDisconnected = false
+        reconnectTarget = device.address
+        when {
+            remote?.hostAddress == device.address -> showScreen(Screen.MOUSE)
+            device.bondState != BluetoothDevice.BOND_BONDED -> {
+                // Pair first; the bond receiver connects once pairing succeeds.
+                desiredBondAddress = device.address
+                getSharedPreferences("ui", MODE_PRIVATE).edit()
+                    .putString("lastDeviceName", device.name ?: device.address)
+                    .putString("lastDeviceAddress", device.address).apply()
+                if (!runCatching { device.createBond() }.getOrDefault(false)) {
+                    desiredBondAddress = null
+                    Toast.makeText(
+                        this, "Không bắt đầu được ghép đôi. Thử ghép đôi trong Cài đặt Bluetooth.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    Toast.makeText(this, "Đang ghép đôi…", Toast.LENGTH_SHORT).show()
+                    if (remote == null) startSession()
+                }
+            }
+            else -> connectPickedDevice(device)
+        }
+    }
+
+    private fun connectPickedDevice(device: BluetoothDevice) {
         val service = remote
         when {
-            service?.hostAddress == device.address -> deviceMenu()
-            service?.pendingAddress != null ->
+            service?.pendingAddress != null && service.pendingAddress != device.address ->
                 Toast.makeText(this, "Đang kết nối thiết bị khác; chờ hoặc dừng phiên.", Toast.LENGTH_SHORT).show()
             service == null || !service.isRegistered -> {
                 // Start the session first; renderStatus connects once HID registers.
                 desiredDeviceAddress = device.address
                 startSession()
             }
-            service.connected -> switchHost(device)
-            else -> connectTo(device)
+            service.connected && service.hostAddress != device.address -> switchHost(device)
+            service.connected -> showScreen(Screen.MOUSE)
+            else -> {
+                connectTo(device)
+                showScreen(Screen.MOUSE)
+            }
         }
     }
 
     /** Switch host respecting the session guard: disconnect first, connect when free. */
     private fun switchHost(device: BluetoothDevice) {
+        cancelReconnect()
         remote?.disconnect()
         var attempts = 0
         val poll = object : Runnable {
@@ -979,7 +1499,10 @@ class MainActivity : AppCompatActivity() {
                 attempts++
                 val service = remote ?: return
                 when {
-                    !service.connected && service.pendingAddress == null -> connectTo(device)
+                    !service.connected && service.pendingAddress == null -> {
+                        connectTo(device)
+                        showScreen(Screen.MOUSE)
+                    }
                     attempts < 25 -> mainHandler.postDelayed(this, 200)
                     else -> Toast.makeText(
                         this@MainActivity,
@@ -998,6 +1521,8 @@ class MainActivity : AppCompatActivity() {
             ScreenOrientation.SYSTEM -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             ScreenOrientation.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             ScreenOrientation.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            ScreenOrientation.REVERSE_PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+            ScreenOrientation.REVERSE_LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
         }
     }
 
@@ -1069,12 +1594,13 @@ class MainActivity : AppCompatActivity() {
         val action = volumeActionFor(keyCode) ?: return super.onKeyDown(keyCode, event)
         if (foreground) {
             when (action) {
-                VolumeAction.SCROLL_UP -> remote?.scroll(3)
-                VolumeAction.SCROLL_DOWN -> remote?.scroll(-3)
+                VolumeAction.VOL_UP -> consumerAction(HidReports.CONSUMER_VOLUME_UP)
+                VolumeAction.VOL_DOWN -> consumerAction(HidReports.CONSUMER_VOLUME_DOWN)
                 VolumeAction.PAGE_UP -> keyAction(75)
                 VolumeAction.PAGE_DOWN -> keyAction(78)
-                VolumeAction.LEFT_CLICK -> if (event.repeatCount == 0) clickAction(1)
-                VolumeAction.DISABLED, VolumeAction.DEFAULT -> Unit
+                VolumeAction.MOUSE_LEFT -> if (event.repeatCount == 0) clickAction(1)
+                VolumeAction.MOUSE_RIGHT -> if (event.repeatCount == 0) clickAction(2)
+                VolumeAction.SYSTEM -> Unit
             }
         }
         return true
@@ -1403,9 +1929,9 @@ class MainActivity : AppCompatActivity() {
         }
         choiceRow(
             parent, "Move mouse periodically (Mouse Jiggler)",
-            settings.jiggler.label, JigglerInterval.values().map { it.label }
+            settings.jiggler.label, JigglerMode.values().map { it.label }
         ) { index ->
-            settings.jiggler = JigglerInterval.values()[index]
+            settings.jiggler = JigglerMode.values()[index]
             scheduleJiggler()
             rebuild()
         }
@@ -1435,16 +1961,16 @@ class MainActivity : AppCompatActivity() {
         }
         choiceRow(
             parent, "Volume up button",
-            VolumeMapping.label(true, settings.volumeUpAction),
-            VolumeAction.values().map { VolumeMapping.label(true, it) }
+            VolumeMapping.label(settings.volumeUpAction),
+            VolumeAction.values().map { VolumeMapping.label(it) }
         ) { index ->
             settings.volumeUpAction = VolumeAction.values()[index]
             rebuild()
         }
         choiceRow(
             parent, "Volume down button",
-            VolumeMapping.label(false, settings.volumeDownAction),
-            VolumeAction.values().map { VolumeMapping.label(false, it) }
+            VolumeMapping.label(settings.volumeDownAction),
+            VolumeAction.values().map { VolumeMapping.label(it) }
         ) { index ->
             settings.volumeDownAction = VolumeAction.values()[index]
             rebuild()
@@ -1530,6 +2056,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun stopSession() {
         desiredDeviceAddress = null
+        userDisconnected = true
+        cancelReconnect()
+        stopDiscovery()
         remote?.release(); remote?.onStatus = null; remote?.onRelease = null; remote?.onTransfer = null
         if (bound) { unbindService(connection); bound = false }
         remote = null; stopService(Intent(this, RemoteService::class.java)); renderStatus("Phiên đã dừng")
@@ -1557,6 +2086,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        stopDiscovery()
+        if (discoveryReceiverRegistered) {
+            runCatching { unregisterReceiver(discoveryReceiver) }
+            discoveryReceiverRegistered = false
+        }
         progressHandler.removeCallbacksAndMessages(null)
         mainHandler.removeCallbacksAndMessages(null)
         settingsSheet?.dismiss(); settingsSheet = null

@@ -205,36 +205,6 @@ fun presenterScreen(
     return root
 }
 
-/** One bonded-device row for the Bluetooth devices screen. */
-class DeviceRow(val name: String, val address: String, val state: String, val isHost: Boolean)
-
-fun deviceRowView(
-    context: Context, palette: Palette, row: DeviceRow, onTap: () -> Unit
-): View {
-    val container = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        background = context.cardBackground(if (row.isHost) palette.selected else palette.surface)
-        setPadding(context.dp(16), context.dp(12), context.dp(16), context.dp(12))
-        contentDescription = "${row.name}, ${row.state}"
-        setOnClickListener { onTap() }
-    }
-    val texts = context.column()
-    texts.addView(TextView(context).apply {
-        text = row.name; textSize = 17f; setTextColor(palette.text)
-    })
-    texts.addView(TextView(context).apply {
-        text = "${row.address} · ${row.state}"; textSize = 13f; setTextColor(palette.muted)
-    })
-    container.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
-    container.addView(TextView(context).apply {
-        text = if (row.isHost) "Connected" else "Connect"
-        textSize = 14f
-        setTextColor(palette.accent)
-    })
-    return container
-}
-
 fun sectionLabel(context: Context, palette: Palette, text: String) =
     TextView(context).apply {
         this.text = text
