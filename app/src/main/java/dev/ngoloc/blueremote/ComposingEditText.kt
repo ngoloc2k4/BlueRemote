@@ -2,7 +2,7 @@ package dev.ngoloc.blueremote
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Paint
+import android.text.TextPaint
 import android.text.TextUtils
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -27,7 +27,7 @@ class ComposingEditText(context: Context) : AppCompatEditText(context) {
             isLongClickable = !value
             invalidate()
         }
-    private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val hintPaint = TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     override fun onDraw(canvas: Canvas) {
         if (!echoHidden) { super.onDraw(canvas); return }
         val hintText = hint?.toString().orEmpty()
