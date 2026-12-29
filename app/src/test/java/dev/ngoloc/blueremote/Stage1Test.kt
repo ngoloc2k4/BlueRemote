@@ -167,7 +167,7 @@ class Stage1UiTest {
         try {
             val activity = controller.get()
             val root = rootOf(activity)
-            allViews(root).single { it.contentDescription == "Menu" }.performClick()
+            allViews(root).filter { it.isShown }.single { it.contentDescription == "Menu" }.performClick()
             val drawerTexts = texts(root)
             assertTrue(drawerTexts.containsAll(listOf(
                 "BlueRemote", "Controls", "Mouse / Keyboard", "Multimedia", "PC keyboard",
@@ -180,7 +180,7 @@ class Stage1UiTest {
             assertFalse(drawerTexts.any { it.contains("Code scanner") || it.contains("Custom layout") })
 
             fun openEntry(title: String) {
-                allViews(root).single { it.contentDescription == "Menu" }.performClick()
+                allViews(root).filter { it.isShown }.single { it.contentDescription == "Menu" }.performClick()
                 allViews(root).single { it.contentDescription == title }.performClick()
             }
             openEntry("Multimedia")
@@ -225,10 +225,14 @@ class Stage1UiTest {
             openTab("Mouse")
             assertTrue(texts(decor).containsAll(listOf(
                 "Use Air Mouse", "Touch pad mouse clicks", "Display mouse buttons",
-                "Mouse buttons", "Pointer speed", "Scroll bar", "Scroll speed",
+                "Mouse buttons", "Scroll bar",
                 "Invert scroll direction", "Scroll momentum",
                 "Move mouse periodically (Mouse Jiggler)", "Pen drawing mode"
             )))
+            // Slider rows show "Title: value".
+            assertTrue(texts(decor).any { it.startsWith("Pointer speed:") })
+            assertTrue(texts(decor).any { it.startsWith("Scroll speed:") })
+            assertTrue(texts(decor).any { it.startsWith("Air mouse sensitivity:") })
             openTab("Keyboard")
             assertTrue(texts(decor).containsAll(listOf(
                 "Keyboard language", "Show text input bar",

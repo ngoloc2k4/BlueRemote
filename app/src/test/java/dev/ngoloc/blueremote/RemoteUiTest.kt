@@ -36,12 +36,12 @@ class RemoteUiTest {
             // Back is present, plainly labelled and unlocked: no "Unlock Back", no lock state.
             assertTrue(buttons.contains("Back"))
             assertFalse(buttons.any { it.contains("Unlock") })
-            val back = views.filterIsInstance<Button>().single { it.text.toString() == "Back" }
+            val back = views.filter { it.isShown }.filterIsInstance<Button>().single { it.text.toString() == "Back" }
             assertTrue(back.isEnabled)
             back.performClick() // No session: must not crash or start one.
             assertFalse(RemoteService.running)
             // Keyboard icon switches to the existing keyboard panel.
-            val keyboardIcon = views.single { it.contentDescription == "Bàn phím" }
+            val keyboardIcon = views.filter { it.isShown }.single { it.contentDescription == "Bàn phím" }
             keyboardIcon.performClick()
             assertFalse(RemoteService.running)
         } finally { controller.pause().stop().destroy() }

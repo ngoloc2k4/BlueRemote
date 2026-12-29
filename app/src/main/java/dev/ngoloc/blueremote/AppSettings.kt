@@ -167,7 +167,7 @@ object AirMouseMath {
         val dt = deltaSeconds.coerceIn(0f, 0.1f)
         // Turn right (gz negative, clockwise from above) moves right;
         // tilt the top up (gx positive) moves up.
-        return (-yaw * SCALE * sensitivity * dt) to (-pitch * SCALE * sensitivity * dt)
+        return (-yaw * SCALE * sensitivity * dt + 0f) to (-pitch * SCALE * sensitivity * dt + 0f)
     }
 }
 
