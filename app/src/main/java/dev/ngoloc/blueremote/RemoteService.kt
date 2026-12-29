@@ -331,6 +331,23 @@ class RemoteService : Service(), RemoteInput {
             handler.postDelayed(consumerRelease, 40)
         } else lastConsumer = 0
     }
+    /**
+     * Direct-mode edit queued atomically: [backspaces] deletes, then the new
+     * suffix, so autocorrect rewrites land in order at the slow-send pace.
+     */
+    fun directEdit(backspaces: Int, suffix: String, telex: Boolean): SendResult {
+        if (profile == HidReports.Profile.MOUSE) return SendResult(false, "Profile chỉ chuột không gửi bàn phím")
+        if (host == null) return SendResult(false, "Chưa kết nối")
+        if (keys.busy) return SendResult(false, "Đang gửi")
+        return try {
+            val strokes = List(backspaces) { KeyStroke(42) } + TextEncoder.encode(suffix, telex)
+            if (strokes.isEmpty()) return SendResult(true, "")
+            if (keys.add(strokes)) {
+                transfer = Transfer(0, strokes.size * 2, "Đang phát phím"); onTransfer?.invoke(transfer)
+                SendResult(true, "")
+            } else SendResult(false, "Hàng đợi đầy")
+        } catch (error: IllegalArgumentException) { SendResult(false, error.message ?: "Văn bản không hỗ trợ") }
+    }
     data class SendResult(val queued: Boolean, val message: String)
     fun text(value: String, telex: Boolean): SendResult {
         if (profile == HidReports.Profile.MOUSE) return SendResult(false, "Profile chỉ chuột không gửi bàn phím")

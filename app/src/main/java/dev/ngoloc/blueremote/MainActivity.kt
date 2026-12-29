@@ -17,7 +17,10 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.*
 import android.provider.Settings as AndroidSettings
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
+import android.text.method.PasswordTransformationMethod
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -113,7 +116,15 @@ class MainActivity : AppCompatActivity() {
     private var desiredBondAddress: String? = null
     private val macEntry = MacEntry()
     private lateinit var inputBar: LinearLayout
-    private lateinit var inputEdit: EditText
+    private lateinit var inputEdit: ComposingEditText
+    private lateinit var modePill: com.google.android.material.button.MaterialButton
+    private lateinit var eyeButton: ImageButton
+    private var directSent = ""
+    private var directBlockedFor: String? = null
+    private var inputMasked = false
+    private var clearingInput = false
+    private var pendingDirectEnter = false
+    private val directRetry = Runnable { flushDirect() }
     private lateinit var drawerScrim: View
     private lateinit var drawerPanel: LinearLayout
     private val drawerEntries = mutableMapOf<Screen, LinearLayout>()
@@ -153,7 +164,7 @@ class MainActivity : AppCompatActivity() {
             remote = (binder as RemoteService.LocalBinder).service
             remote?.onRelease = { if (::drag.isInitialized) drag.isChecked = false }
             remote?.onStatus = { renderStatus(it) }
-            remote?.onTransfer = { keyboard.showTransfer(it) }
+            remote?.onTransfer = { keyboard.showTransfer(it); if (it.done >= it.total) mainHandler.post { flushDirect() } }
             // Notification quick actions work without opening the UI.
             remote?.onUserDisconnect = { userDisconnected = true; cancelReconnect() }
             remote?.onCloseApp = {
@@ -278,6 +289,7 @@ class MainActivity : AppCompatActivity() {
             runCatching { Screen.valueOf(it) }.getOrNull()
         } ?: Screen.MOUSE
         inputArmed = state?.getBoolean("inputArmed", false) ?: false
+        directSent = state?.getString("directSent", "") ?: ""
         applyOrientation()
         applyLockScreen()
         window.statusBarColor = palette.background
@@ -429,6 +441,7 @@ class MainActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         outState.putString("screen", screen.name)
         outState.putBoolean("inputArmed", inputArmed)
+        outState.putString("directSent", directSent)
     }
 
     private fun buildBanner() {
@@ -567,34 +580,202 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Main-screen text bar like the reference: Direct/Compose pill, field
+     * with clipboard inside, eye (mask) and globe (language). The touchpad
+     * shrinks above it; click/shortcut/nav rows stay visible.
+     */
     private fun buildInputBar() {
         inputBar = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             visibility = View.GONE
         }
-        inputEdit = EditText(this).apply {
-            hint = "Enter text and press send"
+        modePill = pill(settings.mainInputMode.label, palette.selected, "Direct / Compose", 52) {
+            toggleInputMode()
+        }.apply {
+            setTextColor(palette.text)
+            contentDescription = "Chế độ nhập: ${settings.mainInputMode.label}. Chạm để đổi Direct/Compose"
+        }
+        inputBar.addView(modePill, LinearLayout.LayoutParams(dp(92), dp(52)))
+
+        inputEdit = ComposingEditText(this).apply {
+            id = View.generateViewId()
+            hint = if (settings.mainInputMode == MainInputMode.DIRECT) "Type to send directly" else "Enter text and press send"
             inputType = InputType.TYPE_CLASS_TEXT
             imeOptions = EditorInfo.IME_ACTION_SEND
+            isSingleLine = true
             setTextColor(palette.text)
             setHintTextColor(palette.muted)
-            background = cardBackground(palette.surface, 12)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            setOnEditorActionListener { _, actionId, _ ->
-                if (actionId == EditorInfo.IME_ACTION_SEND) { sendInputBar(); true } else false
+            background = null
+            setPadding(dp(14), dp(10), dp(4), dp(10))
+        }
+        inputEdit.onEnter = { inputEnter() }
+        inputEdit.onDeleteEmpty = {
+            // Field already empty: Direct backspace goes straight to the host.
+            if (settings.mainInputMode == MainInputMode.DIRECT) {
+                if (remote?.connected == true) remote?.key(42) else kickReconnect()
             }
         }
-        inputBar.addView(inputEdit, LinearLayout.LayoutParams(0, dp(52), 1f))
-        inputBar.addView(pill("Send", palette.accent, "Send text", 52) { sendInputBar() },
-            LinearLayout.LayoutParams(dp(88), dp(52)).apply { leftMargin = dp(6) })
+        inputEdit.onImeSettled = { flushDirect() }
+        inputEdit.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(text: Editable) {
+                if (clearingInput) return
+                directBlockedFor = null
+                if (remote?.connected != true && text.isNotEmpty()) kickReconnect()
+                inputEdit.post { flushDirect() }
+            }
+        })
+        val fieldFrame = FrameLayout(this).apply { background = cardBackground(palette.surface, 12) }
+        fieldFrame.addView(inputEdit, FrameLayout.LayoutParams(-1, dp(52)).apply { rightMargin = dp(44) })
+        fieldFrame.addView(iconButton(R.drawable.ic_clipboard, "Clipboard") { inputClipboard() },
+            FrameLayout.LayoutParams(dp(44), dp(52), Gravity.END or Gravity.CENTER_VERTICAL))
+        inputBar.addView(fieldFrame, LinearLayout.LayoutParams(0, dp(52), 1f).apply { leftMargin = dp(6) })
+
+        eyeButton = iconButton(R.drawable.ic_eye, "Hiện/ẩn nội dung") { toggleInputMask() }
+        inputBar.addView(eyeButton, LinearLayout.LayoutParams(dp(44), dp(52)))
+        inputBar.addView(iconButton(R.drawable.ic_globe, "Ngôn ngữ bàn phím") { toggleInputLanguage() },
+            LinearLayout.LayoutParams(dp(44), dp(52)))
     }
 
+    private fun toggleInputMode() {
+        settings.mainInputMode = if (settings.mainInputMode == MainInputMode.DIRECT)
+            MainInputMode.COMPOSE else MainInputMode.DIRECT
+        // Switching modes starts clean so nothing is sent twice.
+        clearingInput = true; inputEdit.text.clear(); clearingInput = false
+        directSent = ""; directBlockedFor = null
+        modePill.text = settings.mainInputMode.label
+        modePill.contentDescription =
+            "Chế độ nhập: ${settings.mainInputMode.label}. Chạm để đổi Direct/Compose"
+        inputEdit.hint = if (settings.mainInputMode == MainInputMode.DIRECT)
+            "Type to send directly" else "Enter text and press send"
+        Toast.makeText(this,
+            if (settings.mainInputMode == MainInputMode.DIRECT) "Direct: gõ là gửi ngay"
+            else "Compose: gõ cả cụm, Enter để gửi",
+            Toast.LENGTH_SHORT).show()
+        inputEdit.requestFocus()
+    }
+
+    private fun toggleInputMask() {
+        inputMasked = !inputMasked
+        val selection = inputEdit.selectionStart
+        inputEdit.transformationMethod =
+            if (inputMasked) PasswordTransformationMethod.getInstance() else null
+        eyeButton.setImageResource(if (inputMasked) R.drawable.ic_eye_off else R.drawable.ic_eye)
+        if (selection >= 0) inputEdit.setSelection(selection.coerceAtMost(inputEdit.text.length))
+    }
+
+    /** Globe: English US <-> Vietnamese Telex, same setting as Settings. */
+    private fun toggleInputLanguage() {
+        settings.keyboardLanguage = if (settings.telex) KeyboardLanguage.ENGLISH_US
+            else KeyboardLanguage.VIETNAMESE_TELEX
+        keyboard.setTelex(settings.telex); pcPanel.setTelex(settings.telex)
+        Toast.makeText(this, settings.keyboardLanguage.label, Toast.LENGTH_SHORT).show()
+        flushDirect()
+    }
+
+    private fun inputClipboard() {
+        val clip = getSystemService(ClipboardManager::class.java)?.primaryClip
+            ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
+        if (clip.isNullOrEmpty()) {
+            Toast.makeText(this, "Clipboard đang trống", Toast.LENGTH_SHORT).show(); return
+        }
+        if (settings.mainInputMode == MainInputMode.COMPOSE) {
+            // Paste into the field for review; Enter sends the whole chunk.
+            val start = inputEdit.selectionStart.coerceAtLeast(0)
+            val end = inputEdit.selectionEnd.coerceAtLeast(start)
+            inputEdit.text.replace(start, end, clip)
+            inputEdit.setSelection(start + clip.length)
+        } else {
+            // Direct: clipboard goes straight to the host, field mirrors it.
+            if (remote?.connected != true) { kickReconnect(); return }
+            if (clip.contains('\n')) {
+                // Multi-line clipboard sends as one chunk; field starts fresh.
+                val result = remote?.text(clip, settings.telex)
+                Toast.makeText(this, result?.message ?: "Chưa kết nối", Toast.LENGTH_SHORT).show()
+                if (result?.queued == true) {
+                    clearingInput = true; inputEdit.text.clear(); clearingInput = false
+                    directSent = ""
+                }
+                inputEdit.requestFocus(); return
+            }
+            clearingInput = true
+            inputEdit.setText(clip); inputEdit.setSelection(clip.length)
+            clearingInput = false
+            flushDirect()
+        }
+        inputEdit.requestFocus()
+    }
+
+    private fun inputEnter() {
+        when (settings.mainInputMode) {
+            MainInputMode.COMPOSE -> sendInputBar()
+            MainInputMode.DIRECT -> {
+                // Flush the pending word first, then Enter on the host; the
+                // field starts a fresh line so diffs stay exact.
+                if (remote?.connected != true) { kickReconnect(); return }
+                val pending = DirectDiff.between(directSent, inputEdit.text.toString())
+                val result = remote?.directEdit(pending.backspaces, pending.suffix + "\n", settings.telex)
+                if (result?.queued == true) {
+                    clearingInput = true; inputEdit.text.clear(); clearingInput = false
+                    directSent = ""
+                } else if (result?.message == "Đang gửi") {
+                    pendingDirectEnter = true
+                    mainHandler.removeCallbacks(directRetry)
+                    mainHandler.postDelayed(directRetry, 150)
+                } else Toast.makeText(this, result?.message ?: "Chưa kết nối", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    /** Compose: send the whole chunk at once (Telex + slow-send pace). */
     private fun sendInputBar() {
         val text = inputEdit.text.toString()
         if (text.isEmpty()) return
+        if (remote?.connected != true) kickReconnect()
         val result = remote?.text(text, settings.telex)
         Toast.makeText(this, result?.message ?: "Chưa kết nối", Toast.LENGTH_SHORT).show()
-        if (result?.queued == true) inputEdit.text.clear()
+        if (result?.queued == true) {
+            clearingInput = true; inputEdit.text.clear(); clearingInput = false
+        }
+    }
+
+    /**
+     * Direct: mirror the field on the host. Waits for IME composition to
+     * settle, diffs against what was sent (autocorrect-safe), defers while
+     * a previous chunk is still playing, and never advances past a failure.
+     */
+    private fun flushDirect() {
+        if (!::inputEdit.isInitialized) return
+        if (settings.mainInputMode != MainInputMode.DIRECT || clearingInput) return
+        val current = inputEdit.text.toString()
+        if (directBlockedFor == current) return
+        if (android.view.inputmethod.BaseInputConnection
+                .getComposingSpanStart(inputEdit.text) >= 0) return
+        val target = DirectDiff.flushable(current, settings.telex)
+        val edit = DirectDiff.between(directSent, target)
+        if (edit.isEmpty) {
+            if (pendingDirectEnter && remote?.connected == true &&
+                remote?.transfer?.state != "Đang phát phím") {
+                pendingDirectEnter = false; inputEnter()
+            }
+            return
+        }
+        val service = remote
+        if (service?.connected != true) return // typing already kicked reconnect
+        val result = service.directEdit(edit.backspaces, edit.suffix, settings.telex)
+        when {
+            result.queued -> directSent = target
+            result.message == "Đang gửi" -> {
+                mainHandler.removeCallbacks(directRetry)
+                mainHandler.postDelayed(directRetry, 150)
+            }
+            else -> {
+                directBlockedFor = current
+                Toast.makeText(this, result.message, Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun updateInputBar() {
@@ -793,10 +974,12 @@ class MainActivity : AppCompatActivity() {
     private fun keyboardIcon() {
         if (Build.VERSION.SDK_INT < 28) return
         when {
-            // Reference behaviour: with "When keyboard is active" the icon
-            // raises the text input bar + system keyboard on the mouse screen.
-            screen == Screen.MOUSE && !wide &&
-                settings.textInputBar == TextInputBarMode.WHEN_KEYBOARD_ACTIVE -> {
+            screen == Screen.TEXT -> showScreen(Screen.MOUSE)
+            // Main screen: toggle the Direct/Compose bar + system keyboard
+            // in place, touchpad shrinks, control rows stay. "Never" keeps
+            // the bar hidden and opens the full text panel instead; "Always"
+            // keeps the bar and only toggles the IME.
+            screen == Screen.MOUSE && settings.textInputBar != TextInputBarMode.NEVER -> {
                 inputArmed = !inputArmed
                 updateInputBar()
                 if (inputArmed) {
@@ -805,8 +988,6 @@ class MainActivity : AppCompatActivity() {
                         .showSoftInput(inputEdit, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
                 } else hideKeyboard()
             }
-            screen == Screen.TEXT -> showScreen(Screen.MOUSE)
-            wide && screen == Screen.MOUSE -> Unit // Both panes already visible side by side.
             else -> showScreen(Screen.TEXT)
         }
     }
@@ -1037,6 +1218,7 @@ class MainActivity : AppCompatActivity() {
         // Auto-reconnect bookkeeping driven by real connection events.
         if (connected) {
             cancelReconnect()
+            mainHandler.post { flushDirect() }
             if (service?.suppressAutoReconnect != true) userDisconnected = false
             reconnectTarget = service?.hostAddress ?: reconnectTarget
         } else if (reconnectPhase == ReconnectPhase.ATTEMPTING &&

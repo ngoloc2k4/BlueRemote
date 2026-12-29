@@ -294,7 +294,9 @@ class Stage1UiTest {
             assertFalse(buttons.contains("Back"))
             val descriptions = allViews(root).filter { it.isShown }.mapNotNull { it.contentDescription?.toString() }
             assertTrue(descriptions.contains("Play / Pause"))
-            assertTrue(buttons.contains("Send"))
+            // Main-screen Direct/Compose bar replaces the old Send button.
+            assertTrue(buttons.contains("Direct"))
+            assertTrue(descriptions.containsAll(listOf("Clipboard", "Hiện/ẩn nội dung", "Ngôn ngữ bàn phím")))
         } finally { controller.pause().stop().destroy() }
     }
 }
