@@ -296,7 +296,9 @@ class Stage1UiTest {
             assertTrue(descriptions.contains("Play / Pause"))
             // Main-screen Direct/Compose bar replaces the old Send button.
             assertTrue(buttons.contains("Direct"))
-            assertTrue(descriptions.containsAll(listOf("Clipboard", "Hiện/ẩn nội dung", "Ngôn ngữ bàn phím")))
+            // Direct (default) never echoes, so no eye/mask button; clipboard + globe stay.
+            assertTrue(descriptions.containsAll(listOf("Clipboard", "Ngôn ngữ bàn phím")))
+            assertFalse(descriptions.contains("Hiện/ẩn nội dung"))
         } finally { controller.pause().stop().destroy() }
     }
 }

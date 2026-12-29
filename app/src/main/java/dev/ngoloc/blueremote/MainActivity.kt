@@ -120,6 +120,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var modePill: com.google.android.material.button.MaterialButton
     private lateinit var eyeButton: ImageButton
     private var directSent = ""
+    private var restoredDirectBuffer = ""
     private var directBlockedFor: String? = null
     private var inputMasked = false
     private var clearingInput = false
@@ -290,6 +291,7 @@ class MainActivity : AppCompatActivity() {
         } ?: Screen.MOUSE
         inputArmed = state?.getBoolean("inputArmed", false) ?: false
         directSent = state?.getString("directSent", "") ?: ""
+        restoredDirectBuffer = state?.getString("directBuffer", "") ?: ""
         applyOrientation()
         applyLockScreen()
         window.statusBarColor = palette.background
@@ -442,6 +444,10 @@ class MainActivity : AppCompatActivity() {
         outState.putString("screen", screen.name)
         outState.putBoolean("inputArmed", inputArmed)
         outState.putString("directSent", directSent)
+        // Invisible Direct buffer survives rotation for diffing; never rendered.
+        outState.putString("directBuffer",
+            if (::inputEdit.isInitialized && settings.mainInputMode == MainInputMode.DIRECT)
+                inputEdit.text.toString() else "")
     }
 
     private fun buildBanner() {
@@ -637,6 +643,23 @@ class MainActivity : AppCompatActivity() {
         inputBar.addView(eyeButton, LinearLayout.LayoutParams(dp(44), dp(52)))
         inputBar.addView(iconButton(R.drawable.ic_globe, "Ngôn ngữ bàn phím") { toggleInputLanguage() },
             LinearLayout.LayoutParams(dp(44), dp(52)))
+        if (settings.mainInputMode == MainInputMode.DIRECT && restoredDirectBuffer.isNotEmpty()) {
+            clearingInput = true
+            inputEdit.setText(restoredDirectBuffer)
+            inputEdit.setSelection(restoredDirectBuffer.length)
+            clearingInput = false
+            restoredDirectBuffer = ""
+        }
+        applyInputModeUi()
+    }
+
+    /** Direct: box stays visually empty (hint only), no eye. Compose: text + eye. */
+    private fun applyInputModeUi() {
+        val mode = settings.mainInputMode
+        inputEdit.echoHidden = !mode.echoesText
+        inputEdit.hint = if (mode == MainInputMode.DIRECT)
+            "Type to send directly" else "Enter text and press send"
+        eyeButton.visibility = if (mode.echoesText) View.VISIBLE else View.GONE
     }
 
     private fun toggleInputMode() {
@@ -648,10 +671,9 @@ class MainActivity : AppCompatActivity() {
         modePill.text = settings.mainInputMode.label
         modePill.contentDescription =
             "Chế độ nhập: ${settings.mainInputMode.label}. Chạm để đổi Direct/Compose"
-        inputEdit.hint = if (settings.mainInputMode == MainInputMode.DIRECT)
-            "Type to send directly" else "Enter text and press send"
+        applyInputModeUi()
         Toast.makeText(this,
-            if (settings.mainInputMode == MainInputMode.DIRECT) "Direct: gõ là gửi ngay"
+            if (settings.mainInputMode == MainInputMode.DIRECT) "Direct: gõ là gửi ngay, không hiện lại"
             else "Compose: gõ cả cụm, Enter để gửi",
             Toast.LENGTH_SHORT).show()
         inputEdit.requestFocus()
@@ -691,7 +713,7 @@ class MainActivity : AppCompatActivity() {
             inputEdit.text.replace(start, end, clip)
             inputEdit.setSelection(start + clip.length)
         } else {
-            // Direct: clipboard goes straight to the host, field mirrors it.
+            // Direct: clipboard goes straight to the host, never echoed in the box.
             if (remote?.connected != true) { kickReconnect(); return }
             if (clip.contains('\n')) {
                 // Multi-line clipboard sends as one chunk; field starts fresh.
@@ -745,7 +767,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Direct: mirror the field on the host as raw keystrokes, immediately —
+     * Direct: send the invisible buffer to the host as raw keystrokes —
      * a plain Bluetooth keyboard; the host's engine composes (Telex etc.).
      * Waits only for the phone IME's own composition span to settle, diffs
      * against what was sent (autocorrect-safe), defers while a previous

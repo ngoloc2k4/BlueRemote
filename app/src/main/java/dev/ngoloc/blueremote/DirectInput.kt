@@ -1,11 +1,16 @@
 package dev.ngoloc.blueremote
 
 /** Main-screen text bar mode: send as you type, or send the whole chunk. */
-enum class MainInputMode(val label: String) { DIRECT("Direct"), COMPOSE("Compose") }
+enum class MainInputMode(val label: String) {
+    DIRECT("Direct"), COMPOSE("Compose");
+
+    /** Direct never echoes typed characters in the box; Compose shows them. */
+    val echoesText: Boolean get() = this == COMPOSE
+}
 
 /**
- * Pure diff for Direct mode. [sent] is what the host already received and
- * mirrors the field; [current] is the field now. Autocorrect/composition
+ * Pure diff for Direct mode. [sent] is what the host already received;
+ * [current] is the invisible buffer now (never rendered in the box). Autocorrect/composition
  * rewrites become backspaces back to the common prefix plus the new suffix,
  * so the host ends up showing exactly the field text.
  */
