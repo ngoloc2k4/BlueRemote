@@ -90,7 +90,7 @@ class RemoteUiTest {
             val activity = controller.get()
             val root = activity.findViewById<android.widget.FrameLayout>(android.R.id.content).getChildAt(0)
             allViews(root).single { it.contentDescription == "Cài đặt" }.performClick()
-            val dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
+            val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
             assertNotNull(dialog)
             val buttons = allViews(dialog.window!!.decorView).filterIsInstance<Button>()
                 .map { it.text.toString() }
