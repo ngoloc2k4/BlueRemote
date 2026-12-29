@@ -16,10 +16,10 @@ import com.google.android.material.textfield.TextInputLayout
 /** Two explicit text modes; draft storage is independent from the transport queue. */
 class KeyboardPanel(
     private val context: Context,
-    private val remote: () -> RemoteService?,
     private val palette: Palette = Palette.of(Design.LIGHT, false, ThemeColor.DEFAULT),
     /** PC keyboard screen: only the full PC rows, no text editor or mode toggle. */
-    private val pcOnly: Boolean = false
+    private val pcOnly: Boolean = false,
+    private val remote: () -> RemoteService?
 ) {
     val view = context.column()
     private val preferences = context.getSharedPreferences("keyboard", Context.MODE_PRIVATE)

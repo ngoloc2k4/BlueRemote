@@ -312,14 +312,14 @@ class MainActivity : AppCompatActivity() {
         mousePane = column()
         controls = LinearLayout(this)
         controls.addView(mousePane, LinearLayout.LayoutParams(-1, -1))
-        keyboard = KeyboardPanel(this, { remote }, palette)
+        keyboard = KeyboardPanel(this, palette) { remote }
         keyboardScroll = ScrollView(this).apply {
             isFillViewport = true; addView(keyboard.view); visibility = View.GONE
         }
         controls.addView(keyboardScroll, LinearLayout.LayoutParams(-1, -1))
         content.addView(controls, FrameLayout.LayoutParams(-1, -1))
 
-        pcPanel = KeyboardPanel(this, { remote }, palette, pcOnly = true)
+        pcPanel = KeyboardPanel(this, palette, pcOnly = true) { remote }
         pcScroll = ScrollView(this).apply { isFillViewport = true; addView(pcPanel.view) }
         content.addView(pcScroll, FrameLayout.LayoutParams(-1, -1))
 
